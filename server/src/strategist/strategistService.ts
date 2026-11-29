@@ -1,0 +1,210 @@
+import { UnrecoverableError } from 'bullmq';
+import { getAIProvider, metered } from '../ai/registry.js';
+import type { StrategistIdeaOutput } from '../ai/schemas.js';
+import { eventsRepo } from '../db/repos/media.js';
+import { ideasRepo, runsRepo, type NewIdea } from '../db/repos/ideas.js';
+import { tripsRepo } from '../db/repos/trips.js';
+import { childLogger } from '../lib/logger.js';
+import { formatTimestamp } from '../media/segments.js';
+import { freshnessOf, trendsForTrip } from '../trends/trendService.js';
+import type { Trend, Trip } from '../types/domain.js';
+import { AppError } from '../utils/AppError.js';
+import { buildCatalog, type Catalog } from './catalog.js';
+import { groundClips, resolveRef, type GroundedClip } from './grounding.js';
+import { clipKey, scoreIdea } from './scoring.js';
+
+const log = childLogger('strategist');
+
+function tripContext(trip: Trip) {
+  return { name: trip.name, destination: trip.destination, description: trip.description, startDate: trip.startDate, endDate: trip.endDate };
+}
+
+export function formatTrendLines(trends: Trend[]): { text: string; byRef: Map<string, Trend> } {
+  const byRef = new Map<string, Trend>();
+  const lines = trends.map((t, i) => {
+    const ref = `T${i + 1}`;
+    byRef.set(ref, t);
+    const fresh = freshnessOf(t);
+    return [
+      ref,
+      t.kind === 'verified' ? `verified (${fresh}, source: ${t.sourceProvider})` : t.kind,
+      t.title,
+      t.description.slice(0, 220),
+      t.structure ? `structure: ${t.structure}` : '',
+      t.hookExamples.length ? `hooks: ${t.hookExamples.slice(0, 2).join(' / ')}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ');
+  });
+  return { text: lines.join('\n'), byRef };
+}
+
+interface PreparedIdea {
+  raw: StrategistIdeaOutput;
+  clips: GroundedClip[];
+  trend: Trend | null;
+}
+
+export async function runStrategist(runId: string): Promise<void> {
+  const run = await runsRepo.get(runId);
+  if (!run || run.status === 'completed') return;
+  const trip = await tripsRepo.getById(run.tripId);
+  if (!trip) throw new UnrecoverableError('Trip not found');
+  await runsRepo.update(runId, { status: 'running', error: null });
+  const provider = getAIProvider();
+
+  try {
+    const catalog = await buildCatalog(trip.id);
+    if (!catalog.entries.length) {
+      throw new UnrecoverableError('No analyzed media yet. Import media and wait for analysis to finish.');
+    }
+    const { trends, liveAvailable } = await trendsForTrip(trip.userId, trip.destination);
+    const trendLines = formatTrendLines(trends);
+    const ideaCount = Math.min(12, Math.max(4, Math.floor(catalog.entries.length / 3)));
+
+    const res = await metered({ userId: trip.userId, tripId: trip.id, operation: 'strategist' }, (p) =>
+      p.generateStrategy({
+        trip: tripContext(trip),
+        catalog: catalog.text,
+        trends: trendLines.text,
+        liveTrendsAvailable: liveAvailable,
+        existingIdeaTitles: [],
+        ideaCount,
+        mockHints: {
+          refs: catalog.entries.map((e) => ({ ref: e.ref, category: e.category, quality: e.quality, description: e.description, isVideo: e.mediaType === 'video' })),
+          trendRefs: [...trendLines.byRef.entries()].map(([ref, t]) => ({ ref, title: t.title, category: t.category })),
+        },
+      })
+    );
+    const out = res.result;
+
+    // Grounding: drop every clip that doesn't map to real media / valid timestamps
+    let droppedRefs = 0;
+    const prepared: PreparedIdea[] = [];
+    for (const raw of out.ideas) {
+      const g = groundClips(raw, catalog);
+      droppedRefs += g.dropped.filter((d) => d.reason !== 'duplicate clip').length;
+      if (!g.clips.length) continue;
+      const trend = raw.trend_ref ? trendLines.byRef.get(raw.trend_ref.trim().toUpperCase()) ?? null : null;
+      prepared.push({ raw, clips: g.clips, trend });
+    }
+
+    const hiddenGems = out.hidden_gems
+      .map((h) => ({ entry: resolveRef(h.ref, catalog), reason: h.reason }))
+      .filter((h): h is { entry: NonNullable<typeof h.entry>; reason: string } => Boolean(h.entry))
+      .map((h) => ({ mediaId: h.entry.mediaId, segmentId: h.entry.segmentId, reason: h.reason }));
+    const gemKeys = new Set(hiddenGems.map((h) => h.segmentId ?? h.mediaId));
+
+    const clipSets = prepared.map((p) => new Set(p.clips.map(clipKey)));
+    const ideas: NewIdea[] = prepared.map((p, i) => {
+      const trendKind = p.trend?.kind === 'verified' ? 'verified' : p.trend?.kind === 'evergreen' ? 'evergreen' : 'ai_concept';
+      const { score, breakdown } = scoreIdea({
+        format: p.raw.format,
+        clips: p.clips,
+        modelConceptRelevance: p.raw.concept_relevance,
+        modelStorytelling: p.raw.storytelling,
+        trendKind,
+        trendFreshness: p.trend ? freshnessOf(p.trend) : null,
+        otherClipSets: clipSets.filter((_, j) => j !== i),
+      });
+      const sections: string[] = [];
+      if (p.raw.is_hidden_gem || p.clips.some((c) => gemKeys.has(clipKey(c)))) sections.push('hidden_gem');
+      if (trendKind === 'verified') sections.push('trending');
+      if (p.raw.format === 'series' || p.raw.series_parts?.length) sections.push('series');
+      return {
+        tripId: trip.id,
+        userId: trip.userId,
+        runId,
+        title: p.raw.title,
+        category: p.raw.category,
+        format: p.raw.format,
+        concept: p.raw.concept,
+        hook: p.raw.hook,
+        pov: p.raw.pov,
+        caption: p.raw.caption,
+        hashtags: p.raw.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`).replace(/\s+/g, '')),
+        audioSuggestion: p.raw.audio_suggestion,
+        trendId: p.trend?.id ?? null,
+        trendKind,
+        reasoning: p.raw.reasoning,
+        score,
+        scoreBreakdown: breakdown,
+        seriesParts: p.raw.series_parts,
+        sections,
+        isMock: provider.isMock,
+        clips: p.clips.map((c) => ({
+          mediaId: c.mediaId,
+          segmentId: c.segmentId,
+          position: c.position,
+          startSec: c.startSec,
+          endSec: c.endSec,
+          role: c.role,
+          note: c.note,
+        })),
+      };
+    });
+
+    await ideasRepo.replaceUnkeptForTrip(trip.id, ideas);
+    await runsRepo.update(runId, {
+      status: 'completed',
+      provider: provider.name,
+      model: res.model,
+      isMock: provider.isMock,
+      summary: out.summary,
+      contentGaps: out.content_gaps,
+      hiddenGems,
+      liveTrendsAvailable: liveAvailable,
+      trendIds: trends.map((t) => t.id),
+      droppedReferences: droppedRefs,
+    });
+    await tripsRepo.update(trip.id, trip.userId, { aiSummary: out.summary });
+    await eventsRepo.log(
+      trip.id,
+      'strategist',
+      `Your strategist found ${ideas.length} content idea${ideas.length === 1 ? '' : 's'}` +
+        (droppedRefs ? ` (${droppedRefs} unverifiable clip reference${droppedRefs === 1 ? '' : 's'} removed)` : '')
+    );
+    log.info({ runId, ideas: ideas.length, droppedRefs }, 'Strategist run completed');
+  } catch (err) {
+    await runsRepo.update(runId, { status: 'failed', error: (err as Error).message.slice(0, 500) });
+    await eventsRepo.log(trip.id, 'strategist', `Strategist run failed: ${(err as Error).message}`, { level: 'error' });
+    throw err;
+  }
+}
+
+/** Fresh alternatives for one creative field of an idea, grounded in the idea's real clips. */
+export async function regenerateIdeaField(
+  userId: string,
+  ideaId: string,
+  field: 'hook' | 'caption' | 'pov',
+  instruction?: string
+): Promise<{ options: string[]; isMock: boolean }> {
+  const idea = await ideasRepo.getForUser(ideaId, userId);
+  if (!idea) throw new AppError('Idea not found', 404, 'IDEA_NOT_FOUND');
+  const trip = await tripsRepo.getById(idea.tripId);
+  if (!trip) throw new AppError('Trip not found', 404, 'TRIP_NOT_FOUND');
+  const clipDescriptions = idea.clips.map(
+    (c) =>
+      `${c.filename}${c.startSec !== null ? ` ${formatTimestamp(c.startSec)}-${formatTimestamp(c.endSec!)}` : ''}: ${c.segmentDescription ?? c.note ?? c.mediaType}`
+  );
+  const res = await metered({ userId, tripId: idea.tripId, operation: `regenerate_${field}` }, (p) =>
+    p.regenerate({
+      field,
+      trip: tripContext(trip),
+      idea: { title: idea.title, concept: idea.concept, hook: idea.hook, caption: idea.caption, pov: idea.pov, category: idea.category },
+      clipDescriptions,
+      instruction,
+      count: 3,
+    })
+  );
+  return { options: res.result.options, isMock: getAIProvider().isMock };
+}
+
+export async function applyIdeaField(userId: string, ideaId: string, field: 'hook' | 'caption' | 'pov', value: string) {
+  const idea = await ideasRepo.getForUser(ideaId, userId);
+  if (!idea) throw new AppError('Idea not found', 404, 'IDEA_NOT_FOUND');
+  await ideasRepo.replaceField(ideaId, userId, field, value, idea[field] ?? '');
+  return ideasRepo.getForUser(ideaId, userId);
+}
+
+export type { Catalog };

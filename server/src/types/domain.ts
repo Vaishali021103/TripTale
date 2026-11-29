@@ -1,116 +1,245 @@
-export type MediaKind = 'image' | 'video';
+export type MediaType = 'photo' | 'video';
+export type MediaProviderId = 'google_photos' | 'upload';
+export type MediaStatus = 'pending' | 'processing' | 'ready' | 'failed' | 'duplicate';
+export type AnalysisStatus = 'pending' | 'queued' | 'analyzing' | 'analyzed' | 'failed' | 'skipped';
+export type TrendKind = 'verified' | 'evergreen' | 'ai_concept';
+export type IdeaStatus = 'new' | 'saved' | 'planned' | 'completed' | 'dismissed';
+export type IdeaFormat = 'reel' | 'carousel' | 'post' | 'story' | 'series';
 
-export type MediaCategory =
-  | 'landscape'
-  | 'city'
-  | 'food'
-  | 'snow'
-  | 'sunset'
-  | 'mountain'
-  | 'beach'
-  | 'culture'
-  | 'portrait'
-  | 'general';
+export const MEDIA_CATEGORIES = [
+  'landscape',
+  'mountain',
+  'beach',
+  'water',
+  'city',
+  'street',
+  'architecture',
+  'food',
+  'cafe',
+  'people',
+  'transport',
+  'nature',
+  'nightlife',
+  'culture',
+  'adventure',
+  'accommodation',
+  'other',
+] as const;
+export type MediaCategory = (typeof MEDIA_CATEGORIES)[number];
 
-export type CaptionTone = 'aesthetic' | 'funny' | 'emotional' | 'minimal' | 'storytelling';
+export const IDEA_CATEGORIES = [
+  'travel_pov',
+  'cinematic',
+  'destination_story',
+  'travel_diary',
+  'funny',
+  'relatable',
+  'food',
+  'budget',
+  'hidden_gem',
+  'couple_friends',
+  'carousel',
+  'series',
+  'destination_guide',
+  'emotional',
+] as const;
+export type IdeaCategory = (typeof IDEA_CATEGORIES)[number];
 
-export type AspectRatio = '9:16' | '4:5' | '1:1' | '16:9';
-
-export type VisualStyle = 'warm-film' | 'crisp-editorial' | 'golden-hour' | 'minimal-mono' | 'original';
-
-export type CreationType = 'reel' | 'collage' | 'carousel' | 'caption';
-
-export interface MediaAnalysis {
-  sceneSummary: string;
-  detectedMoment: string;
-  category: MediaCategory;
-  tags: string[];
-  mood: string;
-  highlightScore: number; // 0-100
-  suggestedCaption: string;
-  provider: string;
-  isMock: boolean;
-  analyzedAt: string;
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
 }
 
-export interface TripRecord {
+export interface Trip {
   id: string;
+  userId: string;
   name: string;
   destination: string;
-  startDate: string;
-  endDate: string;
-  coverImageUrl?: string;
-  aiSummary?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface MediaItemRecord {
-  id: string;
-  tripId: string;
-  kind: MediaKind;
-  originalName: string;
-  mimeType: string;
-  sizeBytes: number;
-  url: string;
-  thumbnailUrl: string;
-  width?: number;
-  height?: number;
-  durationSec?: number;
-  category: MediaCategory;
-  analysis?: MediaAnalysis;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface MomentRecord {
-  id: string;
-  tripId: string;
-  title: string;
-  category: MediaCategory;
   description: string;
-  mediaIds: string[];
-  suggestedCaption: string;
-  confidence: number;
+  startDate: string | null;
+  endDate: string | null;
+  albumUrl: string | null;
+  coverMediaId: string | null;
+  aiSummary: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MediaItem {
+  id: string;
+  tripId: string;
+  userId: string;
+  sourceId: string | null;
+  provider: MediaProviderId;
+  sourceMediaId: string;
+  filename: string;
+  mediaType: MediaType;
+  mimeType: string;
+  fileSize: number | null;
+  width: number | null;
+  height: number | null;
+  durationSec: number | null;
+  fps: number | null;
+  hasAudio: boolean | null;
+  capturedAt: string | null;
+  contentHash: string | null;
+  duplicateOf: string | null;
+  thumbnailKey: string | null;
+  previewKey: string | null;
+  stagingKey: string | null;
+  status: MediaStatus;
+  analysisStatus: AnalysisStatus;
+  analysisVersion: number | null;
+  attempts: number;
+  error: string | null;
+  sourceMetadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MediaAnalysis {
+  id: string;
+  mediaId: string;
+  tripId: string;
+  analysisVersion: number;
   provider: string;
+  model: string;
   isMock: boolean;
+  description: string;
+  category: MediaCategory;
+  tags: string[];
+  locationName: string | null;
+  locationConfidence: number | null;
+  locationBasis: 'visible_evidence' | 'trip_context_assumption' | 'none';
+  visualQuality: 'low' | 'medium' | 'high';
+  aestheticScore: number;
+  openingShotScore: number;
+  contentPotential: string[];
+  transcript: string | null;
+  data: Record<string, unknown>;
   createdAt: string;
 }
 
-export interface ReelTextOverlay {
+export interface VideoSegment {
   id: string;
-  text: string;
-  position: 'top' | 'center' | 'bottom';
+  mediaId: string;
+  tripId: string;
+  analysisId: string;
   startSec: number;
   endSec: number;
+  description: string;
+  potential: string[];
+  shotType: string | null;
+  cameraMovement: string | null;
+  qualityScore: number;
+  tags: string[];
 }
 
-export interface ImageAdjustments {
-  brightness: number; // -50 to 50
-  contrast: number; // -50 to 50
-  saturation: number; // -50 to 50
-  warmth: number; // -50 to 50
-}
-
-export interface CreationRecord {
+export interface MediaSource {
   id: string;
   tripId: string;
-  type: CreationType;
-  title: string;
-  mediaIds: string[];
-  aspectRatio?: AspectRatio;
-  visualStyle?: VisualStyle;
-  outputUrl?: string;
-  outputUrls?: string[];
-  thumbnailUrl?: string;
-  format: string;
-  caption?: string;
-  hashtags?: string[];
-  tone?: CaptionTone;
-  config: Record<string, unknown>;
-  renderedWith: 'ffmpeg' | 'sharp' | 'ai-text' | 'mock';
-  isMock: boolean;
-  status: 'ready' | 'processing' | 'failed';
+  userId: string;
+  provider: MediaProviderId;
+  status: 'awaiting_selection' | 'importing' | 'imported' | 'expired' | 'failed';
+  externalSessionId: string | null;
+  pickerUri: string | null;
+  pickerExpiresAt: string | null;
+  pollIntervalMs: number | null;
+  itemsDiscovered: number;
+  error: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface Trend {
+  id: string;
+  userId: string | null;
+  kind: TrendKind;
+  slug: string | null;
+  title: string;
+  description: string;
+  category: string;
+  format: string;
+  hookExamples: string[];
+  structure: string | null;
+  destinations: string[];
+  tags: string[];
+  sourceProvider: string;
+  sourceUrl: string | null;
+  evidence: Record<string, unknown>;
+  discoveredAt: string;
+  lastVerifiedAt: string | null;
+}
+
+export interface ScoreBreakdown {
+  footageQuality: number;
+  conceptRelevance: number;
+  storytelling: number;
+  visualVariety: number;
+  trendRelevance: number;
+  uniqueness: number;
+  clipAvailability: number;
+  explanation: string[];
+}
+
+export interface IdeaClip {
+  id: string;
+  ideaId: string;
+  mediaId: string;
+  segmentId: string | null;
+  position: number;
+  startSec: number | null;
+  endSec: number | null;
+  role: string | null;
+  note: string | null;
+}
+
+export interface ContentIdea {
+  id: string;
+  tripId: string;
+  userId: string;
+  runId: string | null;
+  title: string;
+  category: IdeaCategory;
+  format: IdeaFormat;
+  concept: string;
+  hook: string;
+  pov: string | null;
+  caption: string;
+  hashtags: string[];
+  audioSuggestion: string | null;
+  trendId: string | null;
+  trendKind: TrendKind;
+  reasoning: string;
+  score: number;
+  scoreBreakdown: ScoreBreakdown;
+  seriesParts: Array<{ part: number; title: string; summary: string }> | null;
+  sections: string[];
+  status: IdeaStatus;
+  isFavorite: boolean;
+  isMock: boolean;
+  history: Array<{ field: string; value: string; replacedAt: string }>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StrategistRun {
+  id: string;
+  tripId: string;
+  userId: string;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  provider: string | null;
+  model: string | null;
+  isMock: boolean;
+  summary: string | null;
+  contentGaps: Array<{ title: string; detail: string }>;
+  hiddenGems: Array<{ mediaId: string; segmentId?: string | null; reason: string }>;
+  liveTrendsAvailable: boolean;
+  trendIds: string[];
+  droppedReferences: number;
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
 }

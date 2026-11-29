@@ -1,9 +1,12 @@
 node_modules
 dist
 .env
-server/uploads/*
-!server/uploads/.gitkeep
-server/data/*
-!server/data/.gitkeep
+server/.env
 *.log
 .DS_Store
+*.tsbuildinfo
+# local media derivatives and test artifacts
+server/storage/
+server/.test-storage/
+.smoke-media/
+.smoke-server.log

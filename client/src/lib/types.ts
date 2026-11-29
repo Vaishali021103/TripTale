@@ -1,0 +1,298 @@
+export type MediaType = 'photo' | 'video';
+export type IdeaStatus = 'new' | 'saved' | 'planned' | 'completed' | 'dismissed';
+export type TrendKind = 'verified' | 'evergreen' | 'ai_concept';
+export type Freshness = 'fresh' | 'aging' | 'stale' | 'evergreen' | 'concept';
+
+export interface User {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface GoogleConnection {
+  connected: boolean;
+  status: 'active' | 'needs_reauth' | 'revoked' | 'not_connected';
+  email: string | null;
+  photosGranted: boolean;
+  lastError?: string | null;
+}
+
+export interface MeResponse {
+  user: User | null;
+  google?: GoogleConnection;
+  auth: { devLogin: boolean; google: boolean };
+}
+
+export interface TripStats {
+  photos: number;
+  videos: number;
+  ready: number;
+  failed: number;
+  duplicates: number;
+  processing: number;
+  analyzed: number;
+  analysisPending: number;
+  analysisFailed: number;
+  segments: number;
+  ideas: number;
+  savedIdeas: number;
+}
+
+export interface Trip {
+  id: string;
+  name: string;
+  destination: string;
+  description: string;
+  startDate: string | null;
+  endDate: string | null;
+  albumUrl: string | null;
+  coverMediaId: string | null;
+  coverThumbnailMediaId: string | null;
+  aiSummary: string | null;
+  createdAt: string;
+  stats: TripStats;
+}
+
+export interface AlbumLinkAssessment {
+  valid: boolean;
+  kind: string;
+  canImportDirectly: boolean;
+  message: string;
+}
+
+export interface MediaSource {
+  id: string;
+  provider: 'google_photos' | 'upload';
+  status: 'awaiting_selection' | 'importing' | 'imported' | 'expired' | 'failed';
+  itemsDiscovered: number;
+  error: string | null;
+  pollIntervalMs: number | null;
+  createdAt: string;
+}
+
+export interface ProcessingEvent {
+  id: number;
+  stage: string;
+  level: 'info' | 'warn' | 'error';
+  message: string;
+  createdAt: string;
+  tripId?: string;
+  tripName?: string;
+}
+
+export interface MediaAnalysis {
+  description: string;
+  category: string;
+  tags: string[];
+  locationName: string | null;
+  locationConfidence: number | null;
+  locationBasis: 'visible_evidence' | 'trip_context_assumption' | 'none';
+  visualQuality: 'low' | 'medium' | 'high';
+  aestheticScore: number;
+  openingShotScore: number;
+  contentPotential: string[];
+  transcript: string | null;
+  isMock: boolean;
+  provider: string;
+  model: string;
+  data: Record<string, unknown> & {
+    lighting?: string;
+    composition?: string;
+    interesting_details?: string[];
+    caption_ideas?: string[];
+    pov_ideas?: string[];
+    storytelling_opportunities?: string[];
+    location?: { evidence?: string | null };
+    audio?: { has_speech: boolean; ambient_sounds: string[]; music_present: boolean; music_description: string | null };
+  };
+}
+
+export interface VideoSegment {
+  id: string;
+  startSec: number;
+  endSec: number;
+  description: string;
+  potential: string[];
+  shotType: string | null;
+  cameraMovement: string | null;
+  qualityScore: number;
+  tags: string[];
+}
+
+export interface MediaItem {
+  id: string;
+  tripId: string;
+  filename: string;
+  mediaType: MediaType;
+  mimeType: string;
+  provider: 'google_photos' | 'upload';
+  fileSize: number | null;
+  width: number | null;
+  height: number | null;
+  durationSec: number | null;
+  hasAudio: boolean | null;
+  capturedAt: string | null;
+  status: 'pending' | 'processing' | 'ready' | 'failed' | 'duplicate';
+  analysisStatus: 'pending' | 'queued' | 'analyzing' | 'analyzed' | 'failed' | 'skipped';
+  error: string | null;
+  thumbnailKey: string | null;
+  previewKey: string | null;
+  createdAt: string;
+  analysis: MediaAnalysis | null;
+  segments?: VideoSegment[];
+}
+
+export interface SearchHit {
+  kind: 'media' | 'segment';
+  mediaId: string;
+  segmentId: string | null;
+  tripId: string;
+  tripName: string;
+  filename: string;
+  mediaType: MediaType;
+  durationSec: number | null;
+  startSec: number | null;
+  endSec: number | null;
+  description: string;
+  category: string;
+  tags: string[];
+  potential: string[];
+  quality: number;
+  isMock: boolean;
+  score: number;
+  matchedBy: string[];
+}
+
+export interface ScoreBreakdown {
+  footageQuality: number;
+  conceptRelevance: number;
+  storytelling: number;
+  visualVariety: number;
+  trendRelevance: number;
+  uniqueness: number;
+  clipAvailability: number;
+  explanation: string[];
+}
+
+export interface IdeaClip {
+  id: string;
+  mediaId: string;
+  segmentId: string | null;
+  position: number;
+  startSec: number | null;
+  endSec: number | null;
+  role: string | null;
+  note: string | null;
+  filename: string;
+  mediaType: MediaType;
+  durationSec: number | null;
+  segmentDescription: string | null;
+}
+
+export interface ContentIdea {
+  id: string;
+  tripId: string;
+  tripName?: string;
+  title: string;
+  category: string;
+  format: 'reel' | 'carousel' | 'post' | 'story' | 'series';
+  concept: string;
+  hook: string;
+  pov: string | null;
+  caption: string;
+  hashtags: string[];
+  audioSuggestion: string | null;
+  trendId: string | null;
+  trendKind: TrendKind;
+  trendTitle?: string | null;
+  reasoning: string;
+  score: number;
+  scoreBreakdown: ScoreBreakdown;
+  seriesParts: Array<{ part: number; title: string; summary: string }> | null;
+  sections: string[];
+  status: IdeaStatus;
+  isFavorite: boolean;
+  isMock: boolean;
+  history: Array<{ field: string; value: string; replacedAt: string }>;
+  clips: IdeaClip[];
+  createdAt: string;
+}
+
+export interface StrategistRun {
+  id: string;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  isMock: boolean;
+  summary: string | null;
+  contentGaps: Array<{ title: string; detail: string }>;
+  liveTrendsAvailable: boolean;
+  droppedReferences: number;
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface StrategistView {
+  trip: Trip;
+  latestRun: StrategistRun | null;
+  lastCompletedRun: StrategistRun | null;
+  totalIdeas: number;
+  sections: {
+    bestOpportunities: ContentIdea[];
+    trending: ContentIdea[];
+    evergreenMatches: ContentIdea[];
+    hiddenGems: {
+      ideas: ContentIdea[];
+      moments: Array<{
+        mediaId: string;
+        segmentId: string | null;
+        reason: string;
+        media: { id: string; filename: string; mediaType: MediaType } | null;
+        segment: { id: string; startSec: number; endSec: number; description: string } | null;
+      }>;
+    };
+    nextReels: ContentIdea[];
+    series: ContentIdea[];
+    contentGaps: Array<{ title: string; detail: string }>;
+    recentMoments: Array<{
+      mediaId: string;
+      segmentId: string | null;
+      filename: string;
+      mediaType: MediaType;
+      startSec: number | null;
+      endSec: number | null;
+      description: string;
+      quality: number;
+      potential: string[];
+    }>;
+  };
+}
+
+export interface Trend {
+  id: string;
+  userId: string | null;
+  kind: TrendKind;
+  title: string;
+  description: string;
+  category: string;
+  format: string;
+  hookExamples: string[];
+  structure: string | null;
+  destinations: string[];
+  tags: string[];
+  sourceProvider: string;
+  sourceUrl: string | null;
+  evidence: Record<string, unknown>;
+  discoveredAt: string;
+  lastVerifiedAt: string | null;
+  freshness: Freshness;
+}
+
+export interface Health {
+  status: string;
+  database: boolean;
+  ai: { provider: string; model: string; isMock: boolean };
+  google: { configured: boolean };
+  media: { ffmpeg: boolean; ffprobe: boolean };
+  storage: string;
+}

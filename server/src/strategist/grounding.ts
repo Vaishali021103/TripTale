@@ -1,0 +1,95 @@
+import type { StrategistIdeaOutput } from '../ai/schemas.js';
+import type { Catalog, CatalogEntry } from './catalog.js';
+
+export interface GroundedClip {
+  entry: CatalogEntry;
+  mediaId: string;
+  segmentId: string | null;
+  position: number;
+  startSec: number | null;
+  endSec: number | null;
+  role: string | null;
+  note: string | null;
+}
+
+export interface GroundingResult {
+  clips: GroundedClip[];
+  dropped: Array<{ ref: string; reason: string }>;
+}
+
+const TOLERANCE = 0.25;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Resolves a ref; whole-video refs ("V3") are allowed even when segments exist. */
+function resolve(ref: string, catalog: Catalog): CatalogEntry | null {
+  const r = ref.trim().toUpperCase();
+  return catalog.byRef.get(r) ?? catalog.videos.get(r) ?? null;
+}
+
+/**
+ * Guarantees every recommended clip maps to an existing media item and that every timestamp lies
+ * within the real segment (or the real video duration). Anything that can't be grounded is dropped.
+ */
+export function groundClips(idea: Pick<StrategistIdeaOutput, 'clips'>, catalog: Catalog): GroundingResult {
+  const clips: GroundedClip[] = [];
+  const dropped: GroundingResult['dropped'] = [];
+  const seen = new Set<string>();
+
+  for (const c of idea.clips) {
+    const entry = resolve(c.ref, catalog);
+    if (!entry) {
+      dropped.push({ ref: c.ref, reason: 'reference not in media library' });
+      continue;
+    }
+    let start: number | null = null;
+    let end: number | null = null;
+
+    if (entry.mediaType === 'video') {
+      const lo = entry.startSec ?? 0;
+      const hi = entry.endSec ?? entry.durationSec ?? 0;
+      if (hi <= lo) {
+        dropped.push({ ref: c.ref, reason: 'video has no valid duration' });
+        continue;
+      }
+      start = lo;
+      end = hi;
+      const s = c.start_sec;
+      const e = c.end_sec;
+      if (s !== null && e !== null && Number.isFinite(s) && Number.isFinite(e) && e > s) {
+        // Accept a tighter in/out point only when it lies inside the real bounds
+        if (s >= lo - TOLERANCE && e <= hi + TOLERANCE) {
+          start = Math.max(lo, s);
+          end = Math.min(hi, e);
+        }
+      }
+      start = round1(start);
+      end = round1(end);
+      if (end - start < 0.5) {
+        start = round1(lo);
+        end = round1(hi);
+      }
+    }
+
+    const key = `${entry.mediaId}:${start}:${end}`;
+    if (seen.has(key)) {
+      dropped.push({ ref: c.ref, reason: 'duplicate clip' });
+      continue;
+    }
+    seen.add(key);
+    clips.push({
+      entry,
+      mediaId: entry.mediaId,
+      segmentId: entry.segmentId,
+      position: clips.length,
+      startSec: start,
+      endSec: end,
+      role: c.role || null,
+      note: c.note || null,
+    });
+  }
+  return { clips, dropped };
+}
+
+export function resolveRef(ref: string, catalog: Catalog): CatalogEntry | null {
+  return resolve(ref, catalog);
+}

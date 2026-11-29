@@ -1,0 +1,29 @@
+# Local infrastructure for TripTale. Run: docker compose up -d
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: triptale
+      POSTGRES_PASSWORD: triptale
+      POSTGRES_DB: triptale
+    ports:
+      - "5433:5432"
+    volumes:
+      - triptale_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U triptale"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6380:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - triptale_redis:/data
+
+volumes:
+  triptale_pg:
+  triptale_redis:

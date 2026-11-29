@@ -1,0 +1,158 @@
+import type {
+  AlbumLinkAssessment,
+  ContentIdea,
+  Health,
+  MediaItem,
+  MediaSource,
+  MeResponse,
+  ProcessingEvent,
+  SearchHit,
+  StrategistRun,
+  StrategistView,
+  Trend,
+  Trip,
+  TripStats,
+} from './types';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string
+  ) {
+    super(message);
+  }
+}
+
+type Query = Record<string, string | number | boolean | undefined | null>;
+
+function qs(q?: Query): string {
+  if (!q) return '';
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
+
+async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/api${url}`, {
+    method,
+    credentials: 'include',
+    headers: {
+      // CSRF defense: the server rejects state-changing requests without this header
+      'X-Requested-With': 'triptale',
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 204) return undefined as T;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new ApiError(data?.error?.message ?? `Request failed (${res.status})`, res.status, data?.error?.code ?? 'ERROR');
+  }
+  return data as T;
+}
+
+const get = <T>(url: string, q?: Query) => request<T>('GET', `${url}${qs(q)}`);
+const post = <T>(url: string, body?: unknown) => request<T>('POST', url, body ?? {});
+const patch = <T>(url: string, body: unknown) => request<T>('PATCH', url, body);
+const del = <T>(url: string, body?: unknown) => request<T>('DELETE', url, body);
+
+export const mediaUrl = {
+  thumbnail: (id: string) => `/api/media/${id}/thumbnail`,
+  preview: (id: string) => `/api/media/${id}/preview`,
+};
+
+export const googleAuthUrl = (purpose: 'login' | 'photos', returnTo: string) =>
+  `/api/auth/google/start?purpose=${purpose}&returnTo=${encodeURIComponent(returnTo)}`;
+
+export const api = {
+  health: () => get<Health>('/health'),
+  me: () => get<MeResponse>('/auth/me'),
+  devLogin: (name?: string) => post<{ user: MeResponse['user'] }>('/auth/dev-login', name ? { name } : {}),
+  logout: () => post<void>('/auth/logout'),
+  disconnectGoogle: () => post<unknown>('/auth/google/disconnect'),
+
+  dashboard: () =>
+    get<{
+      totals: { trips: number; photos: number; videos: number; analyzed: number; processing: number; segments: number; photosAnalyzed: number; videosAnalyzed: number };
+      ideas: { total: number; saved: number; planned: number; completed: number; favorites: number };
+      trips: Trip[];
+      recentIdeas: ContentIdea[];
+      activity: ProcessingEvent[];
+    }>('/dashboard'),
+
+  listTrips: () => get<{ trips: Trip[] }>('/trips').then((r) => r.trips),
+  createTrip: (body: { name: string; destination: string; description: string; startDate: string | null; endDate: string | null; albumUrl: string | null }) =>
+    post<{ trip: Trip; albumLink: AlbumLinkAssessment | null }>('/trips', body),
+  getTrip: (id: string) =>
+    get<{ trip: Trip; sources: MediaSource[]; latestRun: StrategistRun | null; events: ProcessingEvent[]; albumLink: AlbumLinkAssessment | null }>(`/trips/${id}`),
+  updateTrip: (id: string, body: Partial<Pick<Trip, 'name' | 'destination' | 'description' | 'startDate' | 'endDate' | 'albumUrl'>>) =>
+    patch<{ trip: Trip; albumLink: AlbumLinkAssessment | null }>(`/trips/${id}`, body),
+  deleteTrip: (id: string) => del<void>(`/trips/${id}`),
+  progress: (id: string) =>
+    get<{ stats: TripStats; sources: MediaSource[]; latestRun: StrategistRun | null; events: ProcessingEvent[] }>(`/trips/${id}/progress`),
+  resume: (id: string) => post<{ queuedProcessing: number; queuedAnalysis: number }>(`/trips/${id}/resume`),
+
+  startPicker: (tripId: string) => post<{ source: MediaSource; pickerUri: string }>(`/trips/${tripId}/google-photos/sessions`),
+  pollPicker: (tripId: string, sourceId: string) =>
+    get<{ source: MediaSource; done: boolean; pollIntervalMs?: number }>(`/trips/${tripId}/google-photos/sessions/${sourceId}`),
+  cancelPicker: (tripId: string, sourceId: string) => del<void>(`/trips/${tripId}/google-photos/sessions/${sourceId}`),
+
+  upload(tripId: string, files: File[], onProgress: (pct: number) => void): Promise<{ mediaIds: string[] }> {
+    return new Promise((resolve, reject) => {
+      const form = new FormData();
+      files.forEach((f) => form.append('files', f));
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `/api/trips/${tripId}/uploads`);
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('X-Requested-With', 'triptale');
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+      xhr.onload = () => {
+        const data = JSON.parse(xhr.responseText || '{}');
+        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        else reject(new ApiError(data?.error?.message ?? 'Upload failed', xhr.status, data?.error?.code ?? 'UPLOAD_FAILED'));
+      };
+      xhr.onerror = () => reject(new ApiError('Network error during upload', 0, 'NETWORK'));
+      xhr.send(form);
+    });
+  },
+
+  listMedia: (q: { tripId?: string; mediaType?: string; category?: string; status?: string; limit?: number; offset?: number }) =>
+    get<{ items: MediaItem[]; total: number }>('/media', q),
+  getMedia: (id: string) => get<{ media: MediaItem }>(`/media/${id}`).then((r) => r.media),
+  retryMedia: (id: string) => post<{ media: MediaItem }>(`/media/${id}/retry`),
+  deleteMedia: (id: string) => del<void>(`/media/${id}`),
+  search: (q: Query) => get<{ hits: SearchHit[]; semantic: boolean }>('/media/search', q),
+
+  strategist: (tripId: string) => get<StrategistView>(`/strategist/trips/${tripId}`),
+  runStrategist: (tripId: string) => post<{ run: StrategistRun; alreadyRunning?: boolean }>(`/strategist/trips/${tripId}/runs`),
+
+  listIdeas: (q: Query) =>
+    get<{ ideas: ContentIdea[]; counts: { total: number; saved: number; planned: number; completed: number; favorites: number } }>('/ideas', q),
+  getIdea: (id: string) => get<{ idea: ContentIdea }>(`/ideas/${id}`).then((r) => r.idea),
+  updateIdea: (id: string, body: { status?: string; isFavorite?: boolean }) => patch<{ idea: ContentIdea }>(`/ideas/${id}`, body).then((r) => r.idea),
+  regenerate: (id: string, field: 'hook' | 'caption' | 'pov', instruction?: string) =>
+    post<{ options: string[]; isMock: boolean }>(`/ideas/${id}/regenerate`, { field, instruction }),
+  applyField: (id: string, field: 'hook' | 'caption' | 'pov', value: string) =>
+    post<{ idea: ContentIdea }>(`/ideas/${id}/apply`, { field, value }).then((r) => r.idea),
+
+  listTrends: (q?: Query) =>
+    get<{ trends: Trend[]; sources: Array<{ id: string; label: string; available: boolean }>; liveDataAvailable: boolean }>('/trends', q),
+  addTrend: (body: Record<string, unknown>) => post<{ trend: Trend }>('/trends', body),
+  verifyTrend: (id: string) => post<unknown>(`/trends/${id}/verify`),
+  deleteTrend: (id: string) => del<void>(`/trends/${id}`),
+  refreshTrends: (tripId: string) => post<{ added: number; providers: string[] }>('/trends/refresh', { tripId }),
+
+  settings: () =>
+    get<{
+      google: { connected: boolean; status: string; email: string | null; scopes: string[] };
+      ai: { provider: string; model: string; embeddingModel: string; isMock: boolean };
+      usage: { last24hTokens: number; dailyBudgetTokens: number; last30Days: Array<{ operation: string; calls: number; tokens: number }> };
+      limits: { maxAnalyzedItemsPerTrip: number; videoMaxAnalysisSec: number };
+      storage: { driver: string };
+      trendSources: Array<{ id: string; label: string; available: boolean }>;
+    }>('/settings'),
+  setBudget: (dailyBudgetTokens: number | null) => patch<unknown>('/settings/budget', { dailyBudgetTokens }),
+  deleteAccount: () => del<void>('/account', { confirm: 'DELETE' }),
+};
