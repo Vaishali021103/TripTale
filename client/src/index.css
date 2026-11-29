@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: #faf8f5;
+    color: #1c1917;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #8b5cf6;
+    outline-offset: 2px;
+  }
+}
+
+.editorial-gradient-subtle {
+  background: radial-gradient(circle at 12% 18%, rgba(237, 233, 254, 0.72) 0%, transparent 45%),
+    radial-gradient(circle at 88% 15%, rgba(255, 237, 213, 0.75) 0%, transparent 42%),
+    #faf8f5;
+}
+
+.accent-pill-gradient {
+  background: linear-gradient(135deg, #ede9fe 0%, #ffedd5 100%);
+}
