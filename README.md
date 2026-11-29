@@ -1,81 +1,101 @@
-# TripTale — AI-Powered Travel Content Creator
+# TripTale — your personal travel content strategist
 
-TripTale is a personal AI travel editor that helps travelers turn raw trip photos and videos into social-media-ready reels, editorial photo collages, carousels, and grounded captions.
+> “I went through your trip. I found some amazing moments. Here is what I think you should post next, and here is exactly which footage you should use.”
 
-## Features Implemented (MVP)
+TripTale imports a traveler's photos and videos (primarily via **Google Photos**), watches all of it with multimodal AI, finds the usable moments with **exact, validated timestamps**, matches the footage against **verified trends and proven formats**, and recommends Instagram Reels, carousels and series. Every recommended clip links to a real media item. TripTale does **not** edit, render or publish anything: the user stays the creator.
 
-- **Landing Page (`/`)**: Editorial hero, raw-to-curated transformation visual, 3-step workflow, feature highlights, and showcase examples.
-- **Dashboard (`/dashboard`)**: Summary counts (photos, videos, trips, creations), recent trips, recent creations, and quick actions.
-- **Create Trip (`/trips/new`)**: Trip metadata form + drag-and-drop multi-file uploader (`JPG, PNG, WEBP, MP4, MOV, WEBM` up to `50MB`), live file previews, individual file removal, and real upload progress.
-- **Trip Workspace (`/trips/:tripId`)**: Filterable media gallery, full lightbox preview modal, inline media upload/removal, AI scene analysis & moment detection, and quick caption generator.
-- **AI Content Studio (`/trips/:tripId/studio` & `/studio`)**:
-  - **Reel Creator**: Select & reorder clips, adjust durations, add timed text overlays, pick aspect ratios (`9:16`, `4:5`, `1:1`, `16:9`), apply visual styles, run AI Reel Planning, preview live sequence playback, and render `.mp4` reels with **FFmpeg**.
-  - **Photo Studio**: Build multi-photo collages (`2-split`, `3-editorial`, `4-grid`, `polaroid-strip`) or multi-slide carousels with live brightness, contrast, saturation, and warmth adjustments rendered on the backend via **Sharp**.
-  - **Caption Studio**: Grounded captions in 5 tones (`aesthetic`, `funny`, `emotional`, `minimal`, `storytelling`) with hashtags, editing, clipboard copy, and export saving.
-- **Export Center (`/trips/:tripId/export` & `/export`)**: Preview creations, select image export format (`JPG`, `PNG`, `WEBP`), download `.mp4` reels / images / `.txt` captions, and copy captions (manual posting only in MVP).
+Architecture, the Phase 0 assessment and design decisions: **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
-## Tech Stack
+## What works
 
-- **Frontend**: React, TypeScript, Vite, Tailwind CSS, Lucide React
-- **Backend**: Node.js, Express.js, TypeScript, Multer, Zod
-- **Database**: MongoDB with Mongoose (includes an automatic `LocalFileDataRepository` JSON fallback at `server/data/db.json` when local MongoDB is unavailable and `DB_FALLBACK=true`)
-- **AI**: Modular `IAIProvider` abstraction with `GeminiAIProvider` (`@google/genai`) and isolated `MockAIProvider`
-- **Media Processing**: Sharp (images, thumbnails, collages, carousels, format conversion) & FFmpeg (`fluent-ffmpeg` + `ffmpeg-static` / `ffprobe-static`)
+| Area | Details |
+|---|---|
+| Auth | Google sign-in (OAuth 2.0 + PKCE, incremental scopes), local dev login, hashed http-only sessions, CSRF header check, rate limits |
+| Google Photos | Album-link validation and guidance, **Photos Picker API** session → poll → import (≤2,000 items/selection), baseUrl refresh, session cleanup, token refresh, re-auth handling, disconnect (revokes at Google) |
+| Upload | Direct upload as a secondary provider (same pipeline) |
+| Pipeline | BullMQ + Redis: ingest → process (download, sha256 dedupe, probe, thumbnail, 720p proxy, original discarded) → analyze → embed. Idempotent job IDs, retries with backoff, resume, per-trip progress, activity log |
+| Photo AI | Structured, Zod-validated analysis: scene, category, location **with basis** (visible evidence vs. trip-context assumption), quality, opening-shot score, content potential, caption/POV ideas |
+| Video AI | FFmpeg scene detection and motion curve → adaptive frame sampling → Gemini video understanding (low-res proxy, 1 fps, audio included) → segments **validated against the real duration** → transcript, ambient sound, music presence (never called "trending") |
+| Search | Hybrid pgvector cosine + Postgres full text + quality, over photos **and individual video segments**; filters by trip, destination, type, category, quality, content potential, date |
+| Strategist | Compact media catalog + trends → ideas → **grounding** (unknown refs dropped, timestamps clamped to real segments) → explainable opportunity score → strategist home (best opportunities, trending, hidden gems, next reels, series, content gaps, recent moments) |
+| Workspace | Browse, filter and search ideas; clip-accurate preview player; open the original media; save, favorite, plan, complete, dismiss; regenerate hook, caption or POV with version history |
+| Trends | Evergreen dataset, user-verified trends (source link and verification date), Instagram Graph API hashtag provider (optional), freshness labels, explicit "no live data" messaging |
+| Data controls | Delete trip, delete media, delete account (revokes Google, removes all stored previews); AI usage tracking and daily token budget |
 
-## Environment Variables
+## Quick start
 
-Copy `.env.example` to `.env` in the repository root:
+Requirements: Node 20+ (tested on 24), Docker.
 
 ```bash
-cp .env.example .env
+docker compose up -d          # Postgres 17 + pgvector (5433), Redis 7 (6380)
+cp .env.example .env          # works as-is for local dev (mock AI, dev login, uploads)
+npm install
+npm run dev                   # API http://localhost:5000 (runs migrations + workers), UI http://localhost:5173
 ```
 
-| Variable | Description | Default |
-| --- | --- | --- |
-| `PORT` | Backend API port | `5000` |
-| `CLIENT_URL` | Allowed CORS origin for Vite frontend | `http://localhost:5173` |
-| `MONGODB_URI` | MongoDB connection string | `mongodb://127.0.0.1:27017/triptale` |
-| `DB_FALLBACK` | Fall back to `server/data/db.json` if MongoDB is unreachable | `true` |
-| `GEMINI_API_KEY` | Google Gemini API key (backend-only; empty uses `MockAIProvider`) | `""` |
-| `GEMINI_MODEL` | Gemini model ID | `gemini-2.5-flash` |
-| `FFMPEG_PATH` | Optional custom FFmpeg binary path | uses `ffmpeg-static` |
-| `FFPROBE_PATH` | Optional custom FFprobe binary path | uses `ffprobe-static` |
-| `MAX_FILE_SIZE_MB` | Maximum upload size per file | `50` |
-| `MAX_FILES_PER_UPLOAD` | Maximum files per upload batch | `20` |
+Open http://localhost:5173 → **Continue as local developer** → create a trip → upload some photos and videos → watch the progress → **Media Library** search → **Your Strategist → Find content ideas**.
+
+### Turning on the real integrations
+
+1. **Gemini**: set `GEMINI_API_KEY`. Analysis, embeddings and the strategist switch from the mock provider to Gemini. Bump `ANALYSIS_VERSION` to re-analyze media that was processed earlier with the mock.
+2. **Google Photos**: create an OAuth Web client, enable the *Photos Picker API*, add the redirect URI `http://localhost:5000/api/auth/google/callback`, then set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. While the consent screen is in *Testing*, add yourself as a test user.
+3. **Live trends** (optional): set `INSTAGRAM_GRAPH_ACCESS_TOKEN` and `INSTAGRAM_BUSINESS_ACCOUNT_ID`.
+4. **Production**: set `NODE_ENV=production`, `SESSION_SECRET`, `TOKEN_ENCRYPTION_KEY`, `DEV_AUTH=false`. Optionally use `STORAGE_DRIVER=s3` (R2/S3) and `WORKER_MODE=separate` with `npm run start:worker --workspace=server`.
+
+All variables are documented in **[.env.example](.env.example)**.
+
+## About Google Photos album links
+
+Since **31 March 2025**, Google no longer lets third-party apps read shared albums or albums by link: the Library API sharing and read scopes were removed. TripTale therefore:
+
+- accepts and validates the album link (`photos.app.goo.gl/…`, `photos.google.com/share/…`), stores it without its share key, and explains the situation in plain language;
+- opens the official **Google Photos Picker**, where the user opens that album and selects its contents;
+- requests only `photospicker.mediaitems.readonly` (plus basic profile), never asks for passwords, never scrapes pages or uses undocumented endpoints.
+
+## Honesty guarantees
+
+- **Mock AI is always labeled.** Without an API key, results carry a "Mock AI" badge and say that no vision model looked at the media.
+- **Locations** distinguish *detected from visible evidence* from *assumed from your trip destination*.
+- **Trends** are always one of: *verified* (source, discovered and verified dates, freshness), *evergreen format*, or *original concept*. With no live data, the UI and the model prompt both say so.
+- **Scores** measure how well your footage supports an idea, broken down by factor. They are never presented as a prediction of views.
+- **Grounding**: clips that don't map to real media or real timestamps are removed. The count is shown on the run.
 
 ## Commands
 
-Install dependencies from the repository root:
+| Command | What it does |
+|---|---|
+| `npm run dev` | API (with inline workers) + Vite dev server |
+| `npm run build` / `npm run typecheck` | Build / typecheck both workspaces |
+| `npm test --workspace=server` | Unit + integration tests (needs the Docker Postgres; creates and uses `triptale_test`) |
+| `npm run migrate --workspace=server` | Apply SQL migrations (also runs automatically on start) |
+| `npm run dev:worker --workspace=server` | Standalone worker process (`WORKER_MODE=separate`) |
+
+Before running tests for the first time, create the test database:
 
 ```bash
-npm install
+docker compose exec postgres psql -U triptale -c "CREATE DATABASE triptale_test"
 ```
 
-Run both backend and frontend together in development:
+## Project layout
 
-```bash
-npm run dev
 ```
-
-Or run them separately:
-
-```bash
-# Backend (http://localhost:5000)
-npm run dev:server
-
-# Frontend (http://localhost:5173)
-npm run dev:client
+server/
+  migrations/            SQL migrations (pgvector, tsvector, FKs)
+  src/
+    ai/                  AIProvider interface, Gemini + Mock providers, Zod schemas, prompts, budget metering
+    db/                  pg pool, migration runner, repositories
+    http/                auth/session, routes (trips, media, search, strategist, ideas, trends, account)
+    integrations/google/ OAuth + Photos Picker API client
+    jobs/                BullMQ queues, workers, processors (ingest, process, analyze)
+    media/               FFmpeg tooling (probe, scenes/motion, sampling, proxies), segment validation
+    providers/media/     MediaProvider abstraction (Google Photos, upload; add Drive or Dropbox here)
+    search/              hybrid semantic search
+    storage/             ObjectStorage (local disk, S3/R2)
+    strategist/          catalog, grounding, scoring, orchestration
+    trends/              TrendProvider abstraction, evergreen dataset, Instagram Graph provider
+  tests/                 vitest unit + integration tests
+client/src/
+  components/            app shell, auth, UI kit, media (thumb, clip player, detail), idea card
+  pages/                 dashboard, trips, trip workspace, library, strategist, ideas, idea, trends, settings
+  lib/                   typed API client, types, hooks, formatting
 ```
-
-Typecheck and production build:
-
-```bash
-npm run typecheck
-npm run build
-```
-
-## Notes on Mocked vs. Live Capabilities
-
-- **AI Services**: When `GEMINI_API_KEY` is omitted, `MockAIProvider` runs using uploaded file metadata and trip context (without fabricating unseen people or events) and labels outputs with a `Mock AI (Local)` badge. Adding `GEMINI_API_KEY` switches automatically to `GeminiAIProvider` with real image/keyframe inspection.
-- **Database**: Connects to MongoDB via Mongoose first; if no local MongoDB server is running and `DB_FALLBACK=true`, persists safely to `server/data/db.json` and reports `Local Store` in the UI health indicator.
-- **Video Rendering**: Uses bundled `ffmpeg-static` to render `.mp4` reels with text overlays and color filters; if FFmpeg is unavailable in a restricted environment, falls back cleanly and marks the creation as mock output.

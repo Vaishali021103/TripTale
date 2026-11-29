@@ -1,0 +1,112 @@
+import type { RegenerateInput, StrategistInput, TripContext, VideoInput } from './AIProvider.js';
+
+function tripLine(trip: TripContext): string {
+  const dates = trip.startDate ? ` (${trip.startDate}${trip.endDate ? ` to ${trip.endDate}` : ''})` : '';
+  return `Trip "${trip.name}" — destination given by the traveler: "${trip.destination || 'not specified'}"${dates}.${
+    trip.description ? ` Traveler's note: ${trip.description}` : ''
+  }`;
+}
+
+const GROUNDING = [
+  'GROUNDING RULES (strict):',
+  '- Describe only what is actually visible or audible. Do not invent people, landmarks, food, events or text.',
+  '- Location: set basis="visible_evidence" only when a recognizable landmark, sign or text is visible, and say what it is in evidence.',
+  '  If you are only inferring from the trip destination, set basis="trip_context_assumption" with confidence <= 0.5.',
+  '  If unknown, name=null, basis="none", confidence=0. Never state an exact place you cannot identify.',
+  '- Scores must be honest: ordinary or blurry shots score low.',
+].join('\n');
+
+export function photoPrompt(filename: string, capturedAt: string | null, trip: TripContext): string {
+  return [
+    "You are TripTale's travel photo analyst. You help a traveler find Instagram content opportunities in their own photos.",
+    tripLine(trip),
+    `Photo filename: "${filename}"${capturedAt ? `, captured ${capturedAt}` : ''}.`,
+    GROUNDING,
+    'Assess visual quality, lighting, composition, opening-shot suitability, storytelling and Instagram content potential.',
+    'Caption and POV ideas should be specific to what is in this photo, not generic travel clichés.',
+  ].join('\n\n');
+}
+
+export function videoPrompt(input: VideoInput): string {
+  const hints = input.sceneChanges.length
+    ? `Detected scene changes (seconds, from FFmpeg): ${input.sceneChanges.slice(0, 60).map((t) => t.toFixed(1)).join(', ')}.`
+    : 'No hard scene cuts detected (likely a single continuous shot).';
+  const motion = input.motion.length
+    ? `Measured motion by window: ${input.motion
+        .slice(0, 40)
+        .map((m) => `${m.startSec.toFixed(1)}-${m.endSec.toFixed(1)}s ${m.level}`)
+        .join('; ')}.`
+    : '';
+  return [
+    "You are TripTale's travel video analyst. You watch a traveler's raw clip and find the moments worth using in Instagram Reels.",
+    tripLine(input.trip),
+    `Video filename: "${input.filename}". Total duration: ${input.durationSec.toFixed(1)}s.${
+      input.analyzedDurationSec < input.durationSec ? ` Only the first ${input.analyzedDurationSec.toFixed(0)}s are provided.` : ''
+    } Audio track: ${input.hasAudio ? 'present' : 'absent'}.`,
+    hints,
+    motion,
+    GROUNDING,
+    'SEGMENTS: identify the interesting, usable moments (typically 2-10). Each segment needs precise start_sec and end_sec in seconds',
+    `(decimals allowed) within 0 and ${input.analyzedDurationSec.toFixed(1)}. Prefer 2-8 second clean takes; avoid shaky or accidental footage.`,
+    'Describe what happens in each segment and how it could be used (opening shot, transition, POV, ending, b-roll, reveal...).',
+    'AUDIO: transcribe any speech verbatim. Note ambient sounds. For music, describe only the style/mood — never name a song as trending.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export function framesPreamble(input: VideoInput): string {
+  return `The video is provided as ${input.frames.length} still frames sampled adaptively (at scene changes and to fill gaps). Each frame is preceded by its timestamp. Infer segments between these timestamps; do not claim motion you cannot see.`;
+}
+
+export function strategistPrompt(input: StrategistInput): string {
+  return [
+    "You are TripTale, the traveler's personal Instagram travel content strategist. You have watched all of their analyzed trip footage.",
+    tripLine(input.trip),
+    'MEDIA CATALOG (the ONLY footage that exists). Each line: ref | type | timing | quality | category | description | potential.',
+    'Photos are P<n>. Video segments are V<n>S<m> with exact start-end seconds. Whole videos are V<n> (use segments when possible).',
+    input.catalog,
+    'TREND REFERENCES. Each has a kind:',
+    '- verified: a current trend observed on a real source (cite it via trend_ref when you use it)',
+    '- evergreen: a long-standing, reliable format — never call it "trending" or "viral"',
+    input.liveTrendsAvailable
+      ? ''
+      : 'NOTE: No live trend data is available right now. Do not claim anything is currently trending.',
+    input.trends || '(none)',
+    input.existingIdeaTitles.length
+      ? `The traveler already saved these ideas, avoid duplicating them: ${input.existingIdeaTitles.join(' | ')}`
+      : '',
+    `TASK: Propose ${input.ideaCount} diverse, specific content ideas (Reels, carousels, posts, and at least one multi-part series if the footage supports it).`,
+    'Rules:',
+    '- Every clip ref MUST be copied exactly from the catalog. Never invent files, refs or timestamps.',
+    '- Optional start_sec/end_sec must lie inside the referenced segment; otherwise null.',
+    '- Order clips as they should appear. Explain in reasoning why they work together.',
+    '- Mix categories (POV, cinematic, diary, food, hidden gems, relatable/funny, guides, emotional...). Avoid generic, repetitive ideas.',
+    '- Hooks are the first line/on-screen text: short, specific to this footage, scroll-stopping.',
+    '- Use trend_ref only when the idea genuinely uses that format; null for original concepts.',
+    '- Mark is_hidden_gem for ideas built on strong footage the traveler might overlook.',
+    '- content_gaps: concrete shots or story beats missing from the footage.',
+    '- Write like a warm, enthusiastic human strategist talking to the creator ("you"), not like a robot.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export function regeneratePrompt(input: RegenerateInput): string {
+  const label = { hook: 'opening hooks', caption: 'Instagram captions', pov: 'alternative POV angles' }[input.field];
+  return [
+    `You are TripTale's Instagram travel strategist. Write ${input.count} fresh ${label} for this content idea.`,
+    tripLine(input.trip),
+    `Idea: "${input.idea.title}" (${input.idea.category}). Concept: ${input.idea.concept}`,
+    `Current hook: ${input.idea.hook}`,
+    `Current caption: ${input.idea.caption}`,
+    input.idea.pov ? `Current POV: ${input.idea.pov}` : '',
+    `Footage used: ${input.clipDescriptions.join(' | ')}`,
+    input.instruction ? `Creator's direction: ${input.instruction}` : '',
+    'Each option must be distinct from the current one and from each other, grounded in the footage, and not generic.',
+    input.field === 'pov' ? 'Format POVs as "POV: ...".' : '',
+    input.field === 'caption' ? 'Captions may be multi-line; do not include hashtags.' : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}

@@ -1,25 +1,46 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { LandingPage } from './pages/LandingPage';
+import { AppShell } from './components/AppShell';
+import { AuthProvider, RequireAuth } from './components/Auth';
 import { DashboardPage } from './pages/DashboardPage';
-import { CreateTripPage } from './pages/CreateTripPage';
-import { TripWorkspacePage } from './pages/TripWorkspacePage';
-import { ContentStudioPage } from './pages/ContentStudioPage';
-import { ExportPage } from './pages/ExportPage';
+import { IdeaPage } from './pages/IdeaPage';
+import { IdeasPage } from './pages/IdeasPage';
+import { LandingPage } from './pages/LandingPage';
+import { LibraryPage } from './pages/LibraryPage';
+import { LoginPage } from './pages/LoginPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { StrategistPage } from './pages/StrategistPage';
+import { TrendsPage } from './pages/TrendsPage';
+import { TripPage } from './pages/TripPage';
+import { NewTripPage, TripsPage } from './pages/TripsPage';
 
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<LandingPage />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/trips/new" element={<CreateTripPage />} />
-        <Route path="/trips/:tripId" element={<TripWorkspacePage />} />
-        <Route path="/trips/:tripId/studio" element={<ContentStudioPage />} />
-        <Route path="/trips/:tripId/export" element={<ExportPage />} />
-        <Route path="/studio" element={<ContentStudioPage />} />
-        <Route path="/export" element={<ExportPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            element={
+              <RequireAuth>
+                <AppShell />
+              </RequireAuth>
+            }
+          >
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/trips" element={<TripsPage />} />
+            <Route path="/trips/new" element={<NewTripPage />} />
+            <Route path="/trips/:tripId" element={<TripPage />} />
+            <Route path="/library" element={<LibraryPage />} />
+            <Route path="/strategist" element={<StrategistPage />} />
+            <Route path="/ideas" element={<IdeasPage />} />
+            <Route path="/ideas/:ideaId" element={<IdeaPage />} />
+            <Route path="/trends" element={<TrendsPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

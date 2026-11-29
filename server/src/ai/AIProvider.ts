@@ -1,99 +1,96 @@
 import type {
-  AspectRatio,
-  CaptionTone,
-  MediaAnalysis,
-  MediaCategory,
-  MediaItemRecord,
-  TripRecord,
-  VisualStyle,
-} from '../types/domain.js';
+  PhotoAnalysisOutput,
+  RegenerateOutput,
+  StrategistOutput,
+  VideoAnalysisOutput,
+} from './schemas.js';
 
-export interface MediaFrameContext {
-  media: MediaItemRecord;
-  trip: TripRecord;
-  imageBuffer?: Buffer;
-  imageMimeType?: string;
+export interface AIUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
 }
 
-export interface MomentSuggestionInput {
-  trip: TripRecord;
-  mediaItems: MediaItemRecord[];
+export interface AIResult<T> {
+  result: T;
+  usage: AIUsage;
+  model: string;
 }
 
-export interface DetectedMomentOutput {
-  title: string;
-  category: MediaCategory;
+export interface TripContext {
+  name: string;
+  destination: string;
   description: string;
-  mediaIds: string[];
-  suggestedCaption: string;
-  confidence: number;
-  provider: string;
-  isMock: boolean;
+  startDate: string | null;
+  endDate: string | null;
 }
 
-export interface CaptionGenerationInput {
-  trip: TripRecord;
-  mediaItems: MediaItemRecord[];
-  tone: CaptionTone;
-  customContext?: string;
+export interface PhotoInput {
+  image: Buffer;
+  mimeType: string;
+  filename: string;
+  capturedAt: string | null;
+  trip: TripContext;
 }
 
-export interface CaptionGenerationOutput {
-  caption: string;
-  alternatives: string[];
-  hashtags: string[];
-  tone: CaptionTone;
-  provider: string;
-  isMock: boolean;
+export interface VideoInput {
+  /** Path to a low-resolution proxy of the video */
+  videoPath: string;
+  mimeType: string;
+  filename: string;
+  durationSec: number;
+  /** Portion actually sent for analysis (long videos are capped) */
+  analyzedDurationSec: number;
+  hasAudio: boolean;
+  capturedAt: string | null;
+  sceneChanges: number[];
+  motion: Array<{ startSec: number; endSec: number; level: 'static' | 'gentle' | 'dynamic' }>;
+  /** Keyframes at adaptive sample times, used by frame-based analysis and the mock provider */
+  frames: Array<{ t: number; image: Buffer }>;
+  trip: TripContext;
 }
 
-export interface SequenceClipSuggestion {
-  mediaId: string;
-  order: number;
-  suggestedDurationSec: number;
-  role: 'hook' | 'highlight' | 'detail' | 'finale';
-  reason: string;
+export interface StrategistInput {
+  trip: TripContext;
+  /** Compact catalog lines; see strategist/catalog.ts */
+  catalog: string;
+  trends: string;
+  liveTrendsAvailable: boolean;
+  existingIdeaTitles: string[];
+  ideaCount: number;
+  /** Deterministic fallback data for the mock provider */
+  mockHints?: {
+    refs: Array<{ ref: string; category: string; quality: number; description: string; isVideo: boolean }>;
+    trendRefs: Array<{ ref: string; title: string; category: string }>;
+  };
 }
 
-export interface ContentSequenceOutput {
-  clips: SequenceClipSuggestion[];
-  narrativeArc: string;
-  provider: string;
-  isMock: boolean;
+export interface RegenerateInput {
+  field: 'hook' | 'caption' | 'pov';
+  trip: TripContext;
+  idea: { title: string; concept: string; hook: string; caption: string; pov: string | null; category: string };
+  clipDescriptions: string[];
+  instruction?: string;
+  count: number;
 }
 
-export interface ReelPlanInput {
-  trip: TripRecord;
-  mediaItems: MediaItemRecord[];
-  aspectRatio: AspectRatio;
-  visualStyle: VisualStyle;
-}
-
-export interface ReelPlanOutput {
-  title: string;
-  aspectRatio: AspectRatio;
-  visualStyle: VisualStyle;
-  musicMood: string;
-  clips: SequenceClipSuggestion[];
-  textOverlays: Array<{
-    id: string;
-    text: string;
-    position: 'top' | 'center' | 'bottom';
-    startSec: number;
-    endSec: number;
-  }>;
-  transitionStyle: 'fade' | 'cut';
-  provider: string;
-  isMock: boolean;
-}
-
-export interface IAIProvider {
+export interface AIProvider {
   readonly name: string;
   readonly isMock: boolean;
+  readonly model: string;
+  readonly embeddingModel: string;
 
-  analyzeMediaFrame(context: MediaFrameContext): Promise<MediaAnalysis>;
-  detectMoments(input: MomentSuggestionInput): Promise<DetectedMomentOutput[]>;
-  generateCaptions(input: CaptionGenerationInput): Promise<CaptionGenerationOutput>;
-  sequenceContent(input: MomentSuggestionInput): Promise<ContentSequenceOutput>;
-  planReel(input: ReelPlanInput): Promise<ReelPlanOutput>;
+  analyzePhoto(input: PhotoInput): Promise<AIResult<PhotoAnalysisOutput>>;
+  analyzeVideo(input: VideoInput): Promise<AIResult<VideoAnalysisOutput>>;
+  /** Unit-normalized embeddings; `kind` lets providers apply query vs. document task prompts. */
+  embed(texts: string[], kind: 'document' | 'query'): Promise<AIResult<number[][]>>;
+  generateStrategy(input: StrategistInput): Promise<AIResult<StrategistOutput>>;
+  regenerate(input: RegenerateInput): Promise<AIResult<RegenerateOutput>>;
+}
+
+export const EMBEDDING_DIMENSIONS = 768;
+
+export function normalize(vec: number[]): number[] {
+  const norm = Math.sqrt(vec.reduce((a, v) => a + v * v, 0)) || 1;
+  return vec.map((v) => v / norm);
 }
