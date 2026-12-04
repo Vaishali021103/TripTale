@@ -1,6 +1,8 @@
 import { query } from '../db/pool.js';
 import type { Footage } from '../trends/requirements.js';
 import { dayIndexMap, getTripTimeline } from '../instagram/timelineService.js';
+import { normalizeBox, type SubjectBox } from '../instagram/crop.js';
+import { reconcileFormatFit } from '../instagram/formats.js';
 
 export interface CatalogEntry {
   ref: string;
@@ -28,6 +30,11 @@ export interface CatalogEntry {
   tags: string[];
   emotion: string | null;
   peoplePresent: boolean | null;
+  /** For the recipe compiler: frame size, where the subject is, where text can go */
+  width: number | null;
+  height: number | null;
+  subjectBox: SubjectBox | null;
+  textSpace: string | null;
 }
 
 export interface Catalog {
@@ -57,6 +64,10 @@ interface Row {
   tags: string[];
   emotion: string | null;
   people_present: boolean | null;
+  width: number | null;
+  height: number | null;
+  text_space: string | null;
+  subject_box: SubjectBox | null;
 }
 
 interface SegRow {
@@ -73,6 +84,7 @@ interface SegRow {
   energy: string | null;
   loopable: boolean | null;
   tags: string[];
+  subject_box: SubjectBox | null;
 }
 
 const clean = (s: string, max: number) => s.replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, max);
@@ -108,7 +120,8 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
   const media = await query<Row>(
     `SELECT m.id AS media_id, m.media_type, m.filename, m.duration_sec, m.captured_at, a.category, a.description,
             a.aesthetic_score, a.opening_shot_score, a.content_potential, a.hook_strength, a.crop_9x16, a.crop_4x5,
-            a.format_fit, a.tags, a.emotion, (a.data->'people'->>'present')::boolean AS people_present
+            a.format_fit, a.tags, a.emotion, (a.data->'people'->>'present')::boolean AS people_present,
+            m.width, m.height, a.text_space, a.subject_box
      FROM media_items m JOIN LATERAL (
        SELECT * FROM media_analyses x WHERE x.media_id = m.id ORDER BY analysis_version DESC LIMIT 1) a ON true
      WHERE m.trip_id = $1 AND m.status = 'ready'
@@ -117,7 +130,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
   );
   const segs = await query<SegRow>(
     `SELECT id, media_id, start_sec, end_sec, description, potential, quality_score, camera_movement,
-            hook_strength, crop_9x16, energy, loopable, tags
+            hook_strength, crop_9x16, energy, loopable, tags, subject_box
      FROM video_segments WHERE trip_id = $1 ORDER BY media_id, start_sec`,
     [tripId]
   );
@@ -137,10 +150,13 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
       capturedAt: m.captured_at ? m.captured_at.toISOString() : null,
       openingShot: m.opening_shot_score,
       crop4x5: m.crop_4x5,
-      formatFit: m.format_fit ?? [],
+      formatFit: reconcileFormatFit(m.format_fit ?? [], m.crop_9x16, m.crop_4x5),
       dayIndex: days.get(m.media_id) ?? null,
       emotion: m.emotion,
       peoplePresent: m.people_present,
+      width: m.width,
+      height: m.height,
+      textSpace: m.text_space,
     };
     if (m.media_type === 'photo') {
       all.push({
@@ -152,6 +168,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
         energy: null,
         loopable: null,
         tags: m.tags ?? [],
+        subjectBox: normalizeBox(m.subject_box),
         quality: m.aesthetic_score,
         description: m.description,
         potential: m.content_potential,
@@ -170,6 +187,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
       energy: null,
       loopable: null,
       tags: m.tags ?? [],
+      subjectBox: normalizeBox(m.subject_box),
       quality: m.aesthetic_score,
       description: m.description,
       potential: m.content_potential,
@@ -192,6 +210,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
         energy: s.energy,
         loopable: s.loopable,
         tags: s.tags ?? [],
+        subjectBox: normalizeBox(s.subject_box),
         quality: s.quality_score,
         description: `${s.description}${s.camera_movement ? ` (camera: ${s.camera_movement})` : ''}`,
         potential: s.potential,

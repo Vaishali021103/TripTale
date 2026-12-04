@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { EMOTIONS, FORMAT_FITS, INSTAGRAM, TEXT_SPACES } from '../instagram/formats.js';
+import { EMOTIONS, FORMAT_FITS, INSTAGRAM, STICKERS, TEXT_SPACES, TRANSITIONS } from '../instagram/formats.js';
 import { IDEA_CATEGORIES, MEDIA_CATEGORIES } from '../types/domain.js';
 
 /**
@@ -106,7 +106,15 @@ export const StrategistClipSchema = z.object({
   end_sec: z.number().nullable(),
   role: z.string().max(60).describe('e.g. hook, build, payoff, ending, cover'),
   note: z.string().max(200),
+  duration_sec: z.number().nullable().describe('How long this clip/frame stays on screen (Reels/Stories); null for carousel slides'),
+  on_screen_text: z.string().max(120).nullable().describe('Text overlay for this clip/slide/frame, or null'),
+  transition: z.enum(TRANSITIONS).describe('How this clip cuts into the next one'),
+  sticker: z
+    .object({ type: z.enum(STICKERS), prompt: z.string().max(120), options: z.array(z.string().max(40)).max(4) })
+    .nullable()
+    .describe('Stories only: an interactive sticker for this frame (poll options go in options), else null'),
 });
+export type StrategistClipOutput = z.infer<typeof StrategistClipSchema>;
 
 export const StrategistIdeaSchema = z.object({
   title: z.string().max(140),
@@ -114,8 +122,11 @@ export const StrategistIdeaSchema = z.object({
   format: z.enum(['reel', 'carousel', 'post', 'story', 'series']),
   concept: z.string().max(600),
   hook: z.string().max(200),
+  hook_variants: z.array(z.string().max(200)).max(3).describe('Up to 3 alternative opening hooks, each different in angle'),
   pov: z.string().max(200).nullable(),
   caption: z.string().max(1200),
+  caption_alt: z.string().max(1200).nullable().describe('The same caption in a contrasting tone (e.g. funny vs. heartfelt), or null'),
+  target_duration_sec: z.number().nullable().describe('Total Reel length in seconds (null for carousels/posts)'),
   hashtags: z.array(z.string().max(60)).max(INSTAGRAM.maxHashtags).describe(`At most ${INSTAGRAM.maxHashtags} (Instagram's per-post limit)`),
   audio_suggestion: z
     .string()
@@ -125,7 +136,7 @@ export const StrategistIdeaSchema = z.object({
   reasoning: z.string().max(800).describe('Why these clips work together for this concept'),
   concept_relevance: score.describe('How well the chosen footage fits the concept'),
   storytelling: score.describe('Narrative strength of the sequence'),
-  clips: z.array(StrategistClipSchema).min(1).max(12),
+  clips: z.array(StrategistClipSchema).min(1).max(20),
   series_parts: z
     .array(z.object({ part: z.number(), title: z.string().max(140), summary: z.string().max(300) }))
     .max(8)

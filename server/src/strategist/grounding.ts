@@ -1,4 +1,4 @@
-import type { StrategistIdeaOutput } from '../ai/schemas.js';
+import type { StrategistClipOutput, StrategistIdeaOutput } from '../ai/schemas.js';
 import type { Catalog, CatalogEntry } from './catalog.js';
 
 export interface GroundedClip {
@@ -10,6 +10,8 @@ export interface GroundedClip {
   endSec: number | null;
   role: string | null;
   note: string | null;
+  /** The model's instructions for this clip (text, duration, transition, sticker) */
+  raw: Partial<StrategistClipOutput>;
 }
 
 export interface GroundingResult {
@@ -30,7 +32,7 @@ function resolve(ref: string, catalog: Catalog): CatalogEntry | null {
  * Guarantees every recommended clip maps to an existing media item and that every timestamp lies
  * within the real segment (or the real video duration). Anything that can't be grounded is dropped.
  */
-export function groundClips(idea: Pick<StrategistIdeaOutput, 'clips'>, catalog: Catalog): GroundingResult {
+export function groundClips(idea: { clips: Array<Pick<StrategistIdeaOutput['clips'][number], 'ref' | 'start_sec' | 'end_sec' | 'role' | 'note'> & Partial<StrategistClipOutput>> }, catalog: Catalog): GroundingResult {
   const clips: GroundedClip[] = [];
   const dropped: GroundingResult['dropped'] = [];
   const seen = new Set<string>();
@@ -85,6 +87,7 @@ export function groundClips(idea: Pick<StrategistIdeaOutput, 'clips'>, catalog: 
       endSec: end,
       role: c.role || null,
       note: c.note || null,
+      raw: c,
     });
   }
   return { clips, dropped };

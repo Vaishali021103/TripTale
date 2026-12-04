@@ -94,7 +94,7 @@ export function strategistPrompt(input: StrategistInput): string {
     input.existingIdeaTitles.length
       ? `The traveler already saved these ideas, avoid duplicating them: ${input.existingIdeaTitles.join(' | ')}`
       : '',
-    `TASK: Propose ${input.ideaCount} diverse, specific content ideas (Reels, carousels, posts, and at least one multi-part series if the footage supports it).`,
+    `TASK: Propose ${input.ideaCount} diverse, specific content ideas: Reels, carousels, Stories, single posts, and a multi-part series if the footage supports it. Prefer formats marked "fit: makeable".`,
     'Rules:',
     '- Every clip ref MUST be copied exactly from the catalog. Never invent files, refs or timestamps.',
     '- Filenames are labels, NOT evidence: base every idea on the description of what is actually in the media.',
@@ -111,6 +111,17 @@ export function strategistPrompt(input: StrategistInput): string {
     '- Mark is_hidden_gem for ideas built on strong footage the traveler might overlook.',
     '- content_gaps: concrete shots or story beats missing from the footage.',
     '- Write like a warm, enthusiastic human strategist talking to the creator ("you"), not like a robot.',
+    'RECIPE DETAILS (each idea is a ready-to-make plan):',
+    '- Reels: clip 1 is the hook (use the strongest hookNN, 9:16ok clip). Give each clip duration_sec (usually 0.8-3s; follow the',
+    '  trend pacing when given), short on_screen_text where it helps (follow the trend text pattern), and a transition',
+    '  (beat_cut for music-driven edits, match_cut/whip for movement, cut otherwise). Set target_duration_sec (7-45s typical).',
+    '- Carousels: clip 1 is the cover (most striking). Order slides for variety; put a funny, personal or save-worthy slide last.',
+    '  on_screen_text only for guide/list carousels. duration_sec null.',
+    '- Stories: 3-8 frames, duration_sec per frame (5-15s), casual overlay text, and a sticker on 1-2 frames (poll with 2 options,',
+    '  question, quiz, slider, countdown, location or music) to drive replies. Stories are informal and in-the-moment.',
+    '- Single posts: one clip; the caption carries the story.',
+    '- hook_variants: up to 3 alternatives with different angles (curiosity, emotion, humor, number/list).',
+    '- caption_alt: the same caption in a contrasting tone.',
   ]
     .filter(Boolean)
     .join('\n\n');

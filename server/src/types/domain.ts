@@ -231,6 +231,14 @@ export interface IdeaClip {
   endSec: number | null;
   role: string | null;
   note: string | null;
+  /** Recipe fields (Phase 3) */
+  durationSec: number | null;
+  onScreenText: string | null;
+  textPosition: 'top' | 'center' | 'bottom' | null;
+  transition: string | null;
+  sticker: { type: string; prompt: string; options: string[] } | null;
+  crop: { target: '9x16' | '4x5'; score: number; safe: boolean; center: number; axis: 'x' | 'y' | 'none' } | null;
+  warning: string | null;
 }
 
 export interface ContentIdea {
@@ -258,6 +266,9 @@ export interface ContentIdea {
   isFavorite: boolean;
   isMock: boolean;
   history: Array<{ field: string; value: string; replacedAt: string }>;
+  /** Compiled Instagram recipe (see src/strategist/recipe.ts); {} for ideas from before Phase 3 */
+  recipe: Record<string, unknown>;
+  warnings: string[];
   createdAt: string;
   updatedAt: string;
 }

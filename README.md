@@ -46,6 +46,22 @@ The trend library is **admin-curated** (admins are listed in `ADMIN_EMAILS`; ope
 - **User suggestions**: users can send a Reel they spotted; it lands in the admin's review queue, not the live library.
 - **Creator radar**: admins add travel creators. A daily scan (or **Scan now**) uses the Instagram **Business Discovery API** to fetch their recent posts and flags **outliers**: posts at `RADAR_OUTLIER_RATIO`× (default 3×) the creator's own median views (likes if views aren't returned). One click turns an outlier into a draft trend that carries the evidence. Needs `INSTAGRAM_GRAPH_ACCESS_TOKEN` + `INSTAGRAM_BUSINESS_ACCOUNT_ID`. In Meta app **development mode** this works for people with a role on the app, such as the admin. There is no API for Instagram/Edits templates, and TripTale never scrapes.
 
+## Instagram recipes (Phase 3)
+
+Every idea is a ready-to-make **recipe**. The AI makes one creative call per run; a deterministic **recipe compiler** (`server/src/strategist/recipe.ts`) then enforces Instagram's rules:
+
+| Format | What the recipe contains |
+|---|---|
+| **Reel** | Clip order with exact in/out points, per-clip durations fitted to the target length (from the trend, or 7-30s) without exceeding real segment lengths, on-screen text (kept out of the bottom UI zone), transitions, loop endings, the strongest hook moved to the opener when needed |
+| **Carousel** | Slide order (cover first), slide text, 4:5 crop guidance, ≤ 20 slides |
+| **Story** | Frames ≤ 60s, overlay text, interactive stickers (poll, question, quiz, slider, countdown, location, music) |
+| **Post** | One image with 4:5 crop guidance |
+| **All** | ≤ 5 hashtags (destination → niche → broad), up to 3 hook variants, an alternate-tone caption, a copyable **shot list** for Instagram Edits or CapCut |
+
+- **Crop math overrides the AI.** Shots a 9:16 crop would cut lose their Reel/Story format tags; vertical recipes drop such clips (or keep them with advice such as "post it full-width over a blurred background").
+- **Audio is "trending" only when a verified trend supplies it**; otherwise it's labeled a style suggestion.
+- **Steadier scores.** Concept fit and storytelling are half AI judgment, half measured: how well the chosen clips meet the format's requirements, and the sequence structure (opener strength, ending, variety, length on target).
+
 ## Google Photos data retention
 
 Thumbnails and low-res previews of Google Photos items are **deleted after 30 days** (`PREVIEW_RETENTION_DAYS`), by an hourly job. The AI analysis, moments and Google media IDs are kept, so ideas stay intact. Re-selecting the items in Google Photos regenerates previews without new AI cost. Direct uploads are not affected. Google's Photos API policy also rules out face clustering and using user media to train models; TripTale does neither.

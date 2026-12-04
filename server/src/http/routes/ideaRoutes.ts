@@ -6,6 +6,7 @@ import { mapRows } from '../../db/mappers.js';
 import { ideasRepo, runsRepo } from '../../db/repos/ideas.js';
 import { tripsRepo } from '../../db/repos/trips.js';
 import { enqueue } from '../../jobs/queues.js';
+import { shotList, type Recipe } from '../../strategist/recipe.js';
 import { applyIdeaField, regenerateIdeaField } from '../../strategist/strategistService.js';
 import { AppError } from '../../utils/AppError.js';
 import { userId } from '../auth.js';
@@ -132,7 +133,24 @@ ideaRouter.get(
   handler(async (req, res) => {
     const idea = await ideasRepo.getForUser(idParam(req, 'ideaId'), userId(req));
     if (!idea) throw new AppError('Idea not found', 404, 'IDEA_NOT_FOUND');
-    res.json({ idea });
+    const r = idea.recipe as Partial<Recipe>;
+    const kind = r.kind ?? (idea.format === 'series' ? 'reel' : idea.format);
+    res.json({
+      idea,
+      shotList: shotList(
+        idea.title,
+        {
+          kind,
+          totalDurationSec: r.totalDurationSec ?? null,
+          audio: r.audio ?? { kind: 'vibe', title: idea.audioSuggestion, artist: null, url: null, fromVerifiedTrend: false },
+          pacing: r.pacing ?? null,
+          hashtags: idea.hashtags,
+        },
+        idea.clips,
+        idea.hook,
+        idea.caption
+      ),
+    });
   })
 );
 
