@@ -135,7 +135,7 @@ export const api = {
 
   listIdeas: (q: Query) =>
     get<{ ideas: ContentIdea[]; counts: { total: number; saved: number; planned: number; completed: number; favorites: number } }>('/ideas', q),
-  getIdea: (id: string) => get<{ idea: ContentIdea }>(`/ideas/${id}`).then((r) => r.idea),
+  getIdea: (id: string) => get<{ idea: ContentIdea; shotList: string }>(`/ideas/${id}`),
   updateIdea: (id: string, body: { status?: string; isFavorite?: boolean }) => patch<{ idea: ContentIdea }>(`/ideas/${id}`, body).then((r) => r.idea),
   regenerate: (id: string, field: 'hook' | 'caption' | 'pov', instruction?: string) =>
     post<{ options: string[]; isMock: boolean }>(`/ideas/${id}/regenerate`, { field, instruction }),

@@ -14,6 +14,7 @@ import { childLogger } from '../../lib/logger.js';
 import { analyzeMotion, extractFrame, motionBetween, planSampleTimes } from '../../media/ffmpeg.js';
 import { energyLevel, motionWindows, validateSegments } from '../../media/segments.js';
 import { cropFit } from '../../instagram/crop.js';
+import { reconcileFormatFit } from '../../instagram/formats.js';
 import { getStorage } from '../../storage/ObjectStorage.js';
 import type { MediaItem, Trip } from '../../types/domain.js';
 
@@ -162,6 +163,8 @@ export async function analyzeMedia(mediaId: string, attempt: number, maxAttempts
   try {
     const r = item.mediaType === 'photo' ? await analyzePhoto(item, trip, tmp) : await analyzeVideo(item, trip, tmp);
     const o = r.output;
+    const crop9x16 = item.width && item.height ? cropFit(item.width, item.height, o.instagram.subject_box, '9x16').score : null;
+    const crop4x5 = item.width && item.height ? cropFit(item.width, item.height, o.instagram.subject_box, '4x5').score : null;
     await analysesRepo.save(
       {
         mediaId,
@@ -181,11 +184,12 @@ export async function analyzeMedia(mediaId: string, attempt: number, maxAttempts
         openingShotScore: Math.round(o.opening_shot_score),
         contentPotential: o.content_potential,
         hookStrength: Math.round(o.instagram.hook_strength),
-        crop9x16: item.width && item.height ? cropFit(item.width, item.height, o.instagram.subject_box, '9x16').score : null,
-        crop4x5: item.width && item.height ? cropFit(item.width, item.height, o.instagram.subject_box, '4x5').score : null,
+        crop9x16,
+        crop4x5,
         textSpace: o.instagram.text_space,
         emotion: o.instagram.emotion,
-        formatFit: o.instagram.format_fit,
+        // The model's format guess is overridden where the crop math says the subject would be cut
+        formatFit: reconcileFormatFit(o.instagram.format_fit, crop9x16, crop4x5),
         subjectBox: o.instagram.subject_box,
         transcript: r.transcript,
         data: { ...o, pipeline: r.extra },

@@ -13,6 +13,7 @@ import { AppError } from '../utils/AppError.js';
 import { buildCatalog, toFootage, type Catalog } from './catalog.js';
 import { groundClips, humanizeRefs, resolveRef, type GroundedClip } from './grounding.js';
 import { clipKey, scoreIdea } from './scoring.js';
+import { compileRecipe, measuredConceptFit, structureScore, type Compiled } from './recipe.js';
 
 const log = childLogger('strategist');
 
@@ -56,6 +57,7 @@ interface PreparedIdea {
   raw: StrategistIdeaOutput;
   clips: GroundedClip[];
   trend: TrendMatch | null;
+  compiled: Compiled;
 }
 
 export async function runStrategist(runId: string): Promise<void> {
@@ -99,7 +101,24 @@ export async function runStrategist(runId: string): Promise<void> {
       droppedRefs += g.dropped.filter((d) => d.reason !== 'duplicate clip').length;
       if (!g.clips.length) continue;
       const trend = raw.trend_ref ? trendLines.byRef.get(raw.trend_ref.trim().toUpperCase()) ?? null : null;
-      prepared.push({ raw, clips: g.clips, trend });
+      // Compile the creative plan into an Instagram-valid recipe (durations, crops, text, hashtags, audio)
+      const compiled = compileRecipe({
+        format: raw.format,
+        clips: g.clips,
+        idea: raw,
+        trend: trend
+          ? {
+              requirements: trend.requirements,
+              audio: trend.trend.audio,
+              pacing: trend.trend.pacing,
+              textPattern: trend.trend.textPattern,
+              verified: trend.trend.kind === 'verified',
+            }
+          : null,
+        destination: trip.destination,
+      });
+      if (!compiled.clips.length) continue;
+      prepared.push({ raw, clips: g.clips, trend, compiled });
     }
 
     const hiddenGems = out.hidden_gems
@@ -108,22 +127,24 @@ export async function runStrategist(runId: string): Promise<void> {
       .map((h) => ({ mediaId: h.entry.mediaId, segmentId: h.entry.segmentId, reason: humanizeRefs(h.reason, catalog) }));
     const gemKeys = new Set(hiddenGems.map((h) => h.segmentId ?? h.mediaId));
 
-    const clipSets = prepared.map((p) => new Set(p.clips.map(clipKey)));
+    const clipSets = prepared.map((p) => new Set(p.compiled.clips.map(clipKey)));
     const ideas: NewIdea[] = prepared.map((p, i) => {
       const t = p.trend?.trend ?? null;
       const trendKind = t?.kind === 'verified' ? 'verified' : t?.kind === 'evergreen' ? 'evergreen' : 'ai_concept';
       const { score, breakdown } = scoreIdea({
         format: p.raw.format,
-        clips: p.clips,
+        clips: p.compiled.clips,
         modelConceptRelevance: p.raw.concept_relevance,
         modelStorytelling: p.raw.storytelling,
+        measuredConceptFit: measuredConceptFit(p.compiled, p.trend?.requirements ?? null, toFootage),
+        measuredStructure: structureScore(p.compiled),
         trendKind,
         trendFreshness: t ? freshnessOf(t) : null,
         trendCoverage: p.trend?.fulfillment?.coverage ?? null,
         otherClipSets: clipSets.filter((_, j) => j !== i),
       });
       const sections: string[] = [];
-      if (p.raw.is_hidden_gem || p.clips.some((c) => gemKeys.has(clipKey(c)))) sections.push('hidden_gem');
+      if (p.raw.is_hidden_gem || p.compiled.clips.some((c) => gemKeys.has(clipKey(c)))) sections.push('hidden_gem');
       if (trendKind === 'verified') sections.push('trending');
       if (p.raw.format === 'series' || p.raw.series_parts?.length) sections.push('series');
       return {
@@ -136,9 +157,9 @@ export async function runStrategist(runId: string): Promise<void> {
         concept: humanizeRefs(p.raw.concept, catalog),
         hook: p.raw.hook,
         pov: p.raw.pov,
-        caption: p.raw.caption,
-        hashtags: p.raw.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`).replace(/\s+/g, '')),
-        audioSuggestion: p.raw.audio_suggestion,
+        caption: p.compiled.caption,
+        hashtags: p.compiled.recipe.hashtags,
+        audioSuggestion: p.compiled.recipe.audio.title ?? p.raw.audio_suggestion,
         trendId: t?.id ?? null,
         trendKind,
         reasoning: humanizeRefs(p.raw.reasoning, catalog),
@@ -147,14 +168,23 @@ export async function runStrategist(runId: string): Promise<void> {
         seriesParts: p.raw.series_parts,
         sections,
         isMock: provider.isMock,
-        clips: p.clips.map((c) => ({
+        recipe: { ...p.compiled.recipe, notes: p.compiled.recipe.notes.map((n) => humanizeRefs(n, catalog)) },
+        warnings: p.compiled.warnings,
+        clips: p.compiled.clips.map((c) => ({
           mediaId: c.mediaId,
           segmentId: c.segmentId,
           position: c.position,
           startSec: c.startSec,
           endSec: c.endSec,
           role: c.role,
-          note: c.note,
+          note: c.note ? humanizeRefs(c.note, catalog) : null,
+          durationSec: c.durationSec,
+          onScreenText: c.onScreenText,
+          textPosition: c.textPosition,
+          transition: c.transition,
+          sticker: c.sticker,
+          crop: c.crop,
+          warning: c.warning,
         })),
       };
     });

@@ -2,14 +2,17 @@ import type { ContentIdea, IdeaClip, IdeaStatus, StrategistRun } from '../../typ
 import { mapRow, mapRows } from '../mappers.js';
 import { query, queryOne, withTransaction } from '../pool.js';
 
-export type NewIdea = Omit<ContentIdea, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'isFavorite' | 'history'> & {
+export type NewIdea = Omit<ContentIdea, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'isFavorite' | 'history' | 'recipe' | 'warnings'> & {
+  recipe?: Record<string, unknown>;
+  warnings?: string[];
   clips: Array<Omit<IdeaClip, 'id' | 'ideaId'>>;
 };
 
 export interface IdeaClipView extends IdeaClip {
   filename: string;
   mediaType: 'photo' | 'video';
-  durationSec: number | null;
+  /** Length of the whole source video (durationSec is this clip's planned on-screen time) */
+  mediaDurationSec: number | null;
   thumbnailKey: string | null;
   previewsExpiredAt: string | null;
   segmentDescription: string | null;
@@ -32,7 +35,7 @@ export interface IdeaFilter {
 async function attachClips(ideas: Array<ContentIdea & Record<string, unknown>>): Promise<IdeaWithClips[]> {
   if (!ideas.length) return [];
   const rows = await query(
-    `SELECT c.*, m.filename, m.media_type, m.duration_sec, m.thumbnail_key, m.previews_expired_at,
+    `SELECT c.*, m.filename, m.media_type, m.duration_sec AS media_duration_sec, m.thumbnail_key, m.previews_expired_at,
             s.description AS segment_description
      FROM idea_clips c JOIN media_items m ON m.id = c.media_id LEFT JOIN video_segments s ON s.id = c.segment_id
      WHERE c.idea_id = ANY($1) ORDER BY c.position`,
@@ -115,8 +118,8 @@ export const ideasRepo = {
           await client.query<{ id: string }>(
             `INSERT INTO content_ideas (trip_id, user_id, run_id, title, category, format, concept, hook, pov, caption,
                hashtags, audio_suggestion, trend_id, trend_kind, reasoning, score, score_breakdown, series_parts,
-               sections, is_mock)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
+               sections, is_mock, recipe, warnings)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22) RETURNING id`,
             [
               idea.tripId,
               idea.userId,
@@ -138,14 +141,33 @@ export const ideasRepo = {
               idea.seriesParts ? JSON.stringify(idea.seriesParts) : null,
               idea.sections,
               idea.isMock,
+              JSON.stringify(idea.recipe ?? {}),
+              idea.warnings ?? [],
             ]
           )
         ).rows[0];
         for (const c of idea.clips) {
           await client.query(
-            `INSERT INTO idea_clips (idea_id, media_id, segment_id, position, start_sec, end_sec, role, note)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-            [row.id, c.mediaId, c.segmentId, c.position, c.startSec, c.endSec, c.role, c.note]
+            `INSERT INTO idea_clips (idea_id, media_id, segment_id, position, start_sec, end_sec, role, note, duration_sec,
+               on_screen_text, text_position, transition, sticker, crop, warning)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+            [
+              row.id,
+              c.mediaId,
+              c.segmentId,
+              c.position,
+              c.startSec,
+              c.endSec,
+              c.role,
+              c.note,
+              c.durationSec ?? null,
+              c.onScreenText ?? null,
+              c.textPosition ?? null,
+              c.transition ?? null,
+              c.sticker ? JSON.stringify(c.sticker) : null,
+              c.crop ? JSON.stringify(c.crop) : null,
+              c.warning ?? null,
+            ]
           );
         }
         ids.push(row.id);

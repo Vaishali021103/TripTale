@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, CheckCircle2, ClipboardCopy, Heart, History, Maximize2, Music, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, Check, CheckCircle2, ClipboardCopy, Clock, Heart, History, ListChecks, Maximize2, Music, RefreshCw, Type, X } from 'lucide-react';
 import { ClipPlayer, MediaDetailModal, MediaThumb, PreviewUnavailable } from '../components/media';
 import { Button, Card, ErrorNote, MockBadge, PageHeader, Pill, ScoreRing, Spinner, TrendKindBadge, inputClass } from '../components/ui';
 import { api } from '../lib/api';
 import { IDEA_CATEGORY_LABELS, label, range } from '../lib/format';
 import { useLoad } from '../lib/hooks';
-import type { ContentIdea, IdeaStatus } from '../lib/types';
+import type { ContentIdea, IdeaStatus, Recipe } from '../lib/types';
 
 const FACTORS: Array<[keyof ContentIdea['scoreBreakdown'], string]> = [
   ['footageQuality', 'Footage quality'],
@@ -70,18 +70,62 @@ function Regenerate({ idea, field, onApplied }: { idea: ContentIdea; field: 'hoo
   );
 }
 
+function RecipeSummary({ recipe }: { recipe: Recipe }) {
+  const onTarget =
+    recipe.durationWindow && recipe.totalDurationSec !== null
+      ? recipe.totalDurationSec >= recipe.durationWindow.min && recipe.totalDurationSec <= recipe.durationWindow.max
+      : null;
+  return (
+    <div className="mt-3 space-y-2">
+      <div className="flex flex-wrap gap-1.5 text-xs">
+        {recipe.totalDurationSec !== null && (
+          <Pill tone={onTarget === false ? 'amber' : 'green'} title={recipe.durationWindow ? `Target ${recipe.durationWindow.min}-${recipe.durationWindow.max}s` : undefined}>
+            <Clock className="h-3 w-3" /> {recipe.totalDurationSec}s{recipe.durationWindow ? ` · target ${recipe.durationWindow.min}-${recipe.durationWindow.max}s` : ''}
+          </Pill>
+        )}
+        {recipe.pacing && <Pill>pacing: {recipe.pacing}</Pill>}
+        {recipe.textPattern && <Pill>text: {recipe.textPattern}</Pill>}
+        {recipe.loop && <Pill tone="lavender">loops seamlessly</Pill>}
+      </div>
+      {recipe.notes.length > 0 && (
+        <ul className="space-y-0.5 text-xs text-muted">
+          {recipe.notes.map((n) => (
+            <li key={n}>• {n}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function IdeaPage() {
   const { ideaId = '' } = useParams();
-  const { data: idea, setData, error, loading, reload } = useLoad(() => api.getIdea(ideaId), [ideaId]);
+  const { data, setData, error, loading, reload } = useLoad(() => api.getIdea(ideaId), [ideaId]);
   const [activeClip, setActiveClip] = useState(0);
   const [open, setOpen] = useState<{ mediaId: string; segmentId: string | null } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedShots, setCopiedShots] = useState(false);
+  const idea = data?.idea;
 
   if (loading && !idea) return <Spinner />;
   if (error || !idea) return <ErrorNote message={error ?? 'Idea not found'} onRetry={() => reload()} />;
 
+  /** Local update, then refresh the shot list (it reflects the hook/caption) in the background. */
+  function setIdea(next: ContentIdea) {
+    setData((d) => (d ? { ...d, idea: next } : d));
+    void reload(true);
+  }
   async function update(patch: { status?: IdeaStatus; isFavorite?: boolean }) {
-    setData(await api.updateIdea(idea!.id, patch));
+    setIdea(await api.updateIdea(idea!.id, patch));
+  }
+  async function copyShotList() {
+    if (!data?.shotList) return;
+    await navigator.clipboard.writeText(data.shotList);
+    setCopiedShots(true);
+    setTimeout(() => setCopiedShots(false), 1500);
+  }
+  async function applyVariant(field: 'hook' | 'caption', value: string) {
+    setIdea(await api.applyField(idea!.id, field, value));
   }
   async function copyCaption() {
     await navigator.clipboard.writeText(`${idea!.caption}\n\n${idea!.hashtags.join(' ')}`);
@@ -91,6 +135,8 @@ export function IdeaPage() {
 
   const clip = idea.clips[activeClip];
   const b = idea.scoreBreakdown;
+  const recipe = 'kind' in idea.recipe ? (idea.recipe as Recipe) : null;
+  const unit = recipe?.kind === 'carousel' ? 'Slide' : recipe?.kind === 'story' ? 'Frame' : 'Clip';
 
   return (
     <>
@@ -132,10 +178,14 @@ export function IdeaPage() {
       <div className="grid gap-6 lg:grid-cols-5">
         <div className="space-y-6 lg:col-span-3">
           <Card>
-            <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Suggested footage, in order</h2>
-              <span className="text-xs text-muted">Every clip is a real file from your library</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">{recipe ? `Your ${recipe.kind} recipe` : 'Suggested footage, in order'}</h2>
+              <Button variant="secondary" className="px-3 py-1.5 text-xs" icon={<ListChecks className="h-3.5 w-3.5" />} onClick={copyShotList}>
+                {copiedShots ? 'Copied!' : 'Copy shot list'}
+              </Button>
             </div>
+            {recipe && <RecipeSummary recipe={recipe} />}
+            <p className="mt-2 text-xs text-muted">Every {unit.toLowerCase()} is a real file from your library. Make it in Instagram Edits, CapCut or any editor.</p>
             {clip?.previewsExpiredAt && (
               <div className="mt-4">
                 <PreviewUnavailable media={{ status: 'ready', previewsExpiredAt: clip.previewsExpiredAt, provider: 'google_photos' }} />
@@ -158,15 +208,33 @@ export function IdeaPage() {
                     onKeyDown={(e) => e.key === 'Enter' && setActiveClip(i)}
                     className={`flex cursor-pointer items-center gap-3 rounded-2xl border p-2.5 ${i === activeClip ? 'border-lavender-500 bg-lavender-50' : 'border-stone-200 hover:border-stone-300'}`}
                   >
-                    <span className="w-5 text-center text-sm font-bold text-muted">{i + 1}</span>
+                    <span className="w-10 shrink-0 text-center text-[11px] font-bold uppercase text-muted">
+                      {unit}
+                      <br />
+                      <span className="text-sm">{i + 1}</span>
+                    </span>
                     <MediaThumb mediaId={c.mediaId} mediaType={c.mediaType} alt={c.filename} className="h-12 w-16 shrink-0 rounded-lg" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 text-sm">
                         <span className="truncate font-medium">{c.filename}</span>
                         {c.startSec !== null && <span className="rounded bg-charcoal px-1.5 py-0.5 font-mono text-[11px] text-white">{range(c.startSec, c.endSec)}</span>}
+                        {c.durationSec !== null && <span className="text-xs font-medium">{c.durationSec}s</span>}
                         {c.role && <Pill>{c.role}</Pill>}
+                        {c.transition && c.transition !== 'none' && c.transition !== 'cut' && <span className="text-xs text-muted">→ {c.transition.replace('_', ' ')}</span>}
                       </div>
-                      <p className="truncate text-xs text-muted">{c.note || c.segmentDescription}</p>
+                      {c.onScreenText && (
+                        <p className="mt-0.5 flex items-center gap-1 text-xs">
+                          <Type className="h-3 w-3 shrink-0 text-lavender-600" />
+                          <span className="truncate">“{c.onScreenText}”</span>
+                          {c.textPosition && <span className="text-muted">· {c.textPosition}</span>}
+                        </p>
+                      )}
+                      {c.sticker && (
+                        <p className="mt-0.5 text-xs text-peach-500">
+                          {c.sticker.type} sticker: “{c.sticker.prompt}”{c.sticker.options.length ? ` (${c.sticker.options.join(' / ')})` : ''}
+                        </p>
+                      )}
+                      {c.warning ? <p className="mt-0.5 text-xs text-amber-700">⚠ {c.warning}</p> : <p className="truncate text-xs text-muted">{c.note || c.segmentDescription}</p>}
                     </div>
                     <button
                       onClick={(e) => {
@@ -216,10 +284,19 @@ export function IdeaPage() {
           <Card>
             <div className="text-xs font-semibold uppercase tracking-wide text-muted">Opening hook</div>
             <p className="mt-1 text-lg font-semibold leading-snug">“{idea.hook}”</p>
-            <Regenerate idea={idea} field="hook" onApplied={setData} />
+            {recipe && recipe.hookVariants.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {recipe.hookVariants.map((h) => (
+                  <button key={h} onClick={() => applyVariant('hook', h)} className="block w-full rounded-xl bg-stone-50 px-3 py-1.5 text-left text-xs hover:bg-lavender-50" title="Use this hook">
+                    “{h}” <span className="text-lavender-600">· use</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            <Regenerate idea={idea} field="hook" onApplied={setIdea} />
             <div className="mt-5 text-xs font-semibold uppercase tracking-wide text-muted">POV</div>
             <p className="mt-1 text-sm">{idea.pov ?? <span className="text-muted">No POV angle for this idea.</span>}</p>
-            <Regenerate idea={idea} field="pov" onApplied={setData} />
+            <Regenerate idea={idea} field="pov" onApplied={setIdea} />
           </Card>
 
           <Card>
@@ -231,12 +308,30 @@ export function IdeaPage() {
             </div>
             <p className="mt-1 whitespace-pre-line text-sm">{idea.caption}</p>
             <p className="mt-2 text-sm text-lavender-600">{idea.hashtags.join(' ')}</p>
-            <Regenerate idea={idea} field="caption" onApplied={setData} />
-            {idea.audioSuggestion && (
-              <p className="mt-4 flex items-start gap-2 text-sm text-muted">
-                <Music className="mt-0.5 h-4 w-4 shrink-0" /> {idea.audioSuggestion}
-                <span className="sr-only">(style suggestion, not a trending-song claim)</span>
+            {recipe?.captionAlt && recipe.captionAlt !== idea.caption && (
+              <button onClick={() => applyVariant('caption', recipe.captionAlt!)} className="mt-2 block w-full rounded-xl bg-stone-50 px-3 py-2 text-left text-xs hover:bg-lavender-50" title="Use this caption">
+                <span className="font-medium">Another tone:</span> {recipe.captionAlt} <span className="text-lavender-600">· use</span>
+              </button>
+            )}
+            <Regenerate idea={idea} field="caption" onApplied={setIdea} />
+            {recipe?.audio.title ? (
+              <p className="mt-4 flex items-start gap-2 text-sm">
+                <Music className="mt-0.5 h-4 w-4 shrink-0 text-lavender-600" />
+                {recipe.audio.fromVerifiedTrend ? (
+                  <span>
+                    Trending sound: <b>{recipe.audio.title}</b>
+                    {recipe.audio.artist && ` · ${recipe.audio.artist}`}
+                  </span>
+                ) : (
+                  <span className="text-muted">Audio vibe: {recipe.audio.title} (a style suggestion, not a trending-song claim)</span>
+                )}
               </p>
+            ) : (
+              idea.audioSuggestion && (
+                <p className="mt-4 flex items-start gap-2 text-sm text-muted">
+                  <Music className="mt-0.5 h-4 w-4 shrink-0" /> {idea.audioSuggestion}
+                </p>
+              )
             )}
           </Card>
 

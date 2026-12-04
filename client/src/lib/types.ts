@@ -202,9 +202,34 @@ export interface IdeaClip {
   note: string | null;
   filename: string;
   mediaType: MediaType;
-  durationSec: number | null;
+  /** Length of the whole source video */
+  mediaDurationSec: number | null;
   previewsExpiredAt: string | null;
   segmentDescription: string | null;
+  /** Recipe: planned on-screen time, overlay text, transition, Story sticker, crop guidance */
+  durationSec: number | null;
+  onScreenText: string | null;
+  textPosition: 'top' | 'center' | 'bottom' | null;
+  transition: string | null;
+  sticker: { type: string; prompt: string; options: string[] } | null;
+  crop: { target: '9x16' | '4x5'; score: number; safe: boolean; center: number; axis: 'x' | 'y' | 'none' } | null;
+  warning: string | null;
+}
+
+export interface Recipe {
+  kind: 'reel' | 'carousel' | 'story' | 'post';
+  targetDurationSec: number | null;
+  totalDurationSec: number | null;
+  durationWindow: { min: number; max: number } | null;
+  pacing: string | null;
+  textPattern: string | null;
+  audio: { kind: 'trending_sound' | 'vibe'; title: string | null; artist: string | null; url: string | null; fromVerifiedTrend: boolean };
+  hookVariants: string[];
+  captionAlt: string | null;
+  hashtags: string[];
+  hashtagTiers: { destination: string[]; niche: string[]; broad: string[] };
+  loop: boolean;
+  notes: string[];
 }
 
 export interface ContentIdea {
@@ -232,6 +257,9 @@ export interface ContentIdea {
   isFavorite: boolean;
   isMock: boolean;
   history: Array<{ field: string; value: string; replacedAt: string }>;
+  /** Empty object for ideas created before recipes existed */
+  recipe: Recipe | Record<string, never>;
+  warnings: string[];
   clips: IdeaClip[];
   createdAt: string;
 }

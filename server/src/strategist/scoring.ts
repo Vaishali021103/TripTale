@@ -20,9 +20,13 @@ const IDEAL_CLIPS: Record<IdeaFormat, number> = { reel: 4, carousel: 5, post: 1,
 
 export interface ScoreInput {
   format: IdeaFormat;
-  clips: GroundedClip[];
+  clips: Array<Pick<GroundedClip, 'mediaId' | 'segmentId' | 'entry'>>;
   modelConceptRelevance: number;
   modelStorytelling: number;
+  /** Measured: how well the chosen clips meet the trend's requirements (null when it has none) */
+  measuredConceptFit?: number | null;
+  /** Measured: sequence structure from the compiled recipe (opener, ending, variety, length) */
+  measuredStructure?: number | null;
   trendKind: 'verified' | 'evergreen' | 'ai_concept';
   trendFreshness: Freshness | null;
   /** 0-100: how completely the trip's footage covers the trend's requirements (null = no requirements) */
@@ -50,9 +54,21 @@ export function scoreIdea(input: ScoreInput): { score: number; breakdown: ScoreB
         : `The available footage is weaker for this idea (${footageQuality}/100 on average).`
   );
 
-  const conceptRelevance = clamp(input.modelConceptRelevance);
-  const storytelling = clamp(input.modelStorytelling);
-  explanation.push(`AI judged concept fit at ${conceptRelevance}/100 and storytelling at ${storytelling}/100.`);
+  // Half AI judgment, half measurement: steadier between runs, and every point is explainable
+  const mc = input.measuredConceptFit ?? null;
+  const ms = input.measuredStructure ?? null;
+  const conceptRelevance = clamp(mc === null ? input.modelConceptRelevance : (input.modelConceptRelevance + mc) / 2);
+  const storytelling = clamp(ms === null ? input.modelStorytelling : (input.modelStorytelling + ms) / 2);
+  explanation.push(
+    mc === null
+      ? `AI judged concept fit at ${clamp(input.modelConceptRelevance)}/100.`
+      : `Concept fit ${conceptRelevance}/100: the chosen clips meet ${mc}% of the format's requirements (AI rated ${clamp(input.modelConceptRelevance)}).`
+  );
+  explanation.push(
+    ms === null
+      ? `AI judged storytelling at ${clamp(input.modelStorytelling)}/100.`
+      : `Storytelling ${storytelling}/100: opener, ending, variety and length measure ${ms} (AI rated ${clamp(input.modelStorytelling)}).`
+  );
 
   const distinctMedia = new Set(clips.map((c) => c.mediaId)).size;
   const distinctCategories = new Set(clips.map((c) => c.entry.category)).size;
