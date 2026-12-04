@@ -1,3 +1,4 @@
+import { env } from '../../config/env.js';
 import { decryptSecret, encryptSecret } from '../../lib/crypto.js';
 import type { User } from '../../types/domain.js';
 import { mapRow } from '../mappers.js';
@@ -17,10 +18,16 @@ export interface OAuthConnection {
   updatedAt: string;
 }
 
+/** Admin if the stored role says so or the email is listed in ADMIN_EMAILS. */
+function toUser(row: Record<string, unknown>): User {
+  const u = mapRow<User>(row);
+  return { ...u, role: u.role === 'admin' || env.adminEmails.has(u.email.toLowerCase()) ? 'admin' : 'user' };
+}
+
 export const usersRepo = {
   async getById(id: string): Promise<User | null> {
-    const row = await queryOne('SELECT id, email, name, avatar_url FROM users WHERE id = $1', [id]);
-    return row ? mapRow<User>(row) : null;
+    const row = await queryOne('SELECT id, email, name, avatar_url, role FROM users WHERE id = $1', [id]);
+    return row ? toUser(row) : null;
   },
 
   async upsertByEmail(input: { email: string; name: string; avatarUrl?: string | null; googleSub?: string | null }) {
@@ -31,10 +38,10 @@ export const usersRepo = {
          avatar_url = COALESCE(EXCLUDED.avatar_url, users.avatar_url),
          google_sub = COALESCE(EXCLUDED.google_sub, users.google_sub),
          updated_at = now()
-       RETURNING id, email, name, avatar_url`,
+       RETURNING id, email, name, avatar_url, role`,
       [input.email.toLowerCase(), input.name, input.avatarUrl ?? null, input.googleSub ?? null]
     );
-    return mapRow<User>(row!);
+    return toUser(row!);
   },
 
   async delete(id: string): Promise<void> {
@@ -52,11 +59,11 @@ export const sessionsRepo = {
   },
   async findUser(tokenHash: string): Promise<User | null> {
     const row = await queryOne(
-      `SELECT u.id, u.email, u.name, u.avatar_url FROM sessions s JOIN users u ON u.id = s.user_id
+      `SELECT u.id, u.email, u.name, u.avatar_url, u.role FROM sessions s JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.expires_at > now()`,
       [tokenHash]
     );
-    return row ? mapRow<User>(row) : null;
+    return row ? toUser(row) : null;
   },
   async delete(tokenHash: string) {
     await query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash]);

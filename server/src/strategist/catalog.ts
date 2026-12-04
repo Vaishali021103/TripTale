@@ -1,4 +1,5 @@
 import { query } from '../db/pool.js';
+import type { Footage } from '../trends/requirements.js';
 import { dayIndexMap, getTripTimeline } from '../instagram/timelineService.js';
 
 export interface CatalogEntry {
@@ -24,6 +25,9 @@ export interface CatalogEntry {
   loopable: boolean | null;
   formatFit: string[];
   dayIndex: number | null;
+  tags: string[];
+  emotion: string | null;
+  peoplePresent: boolean | null;
 }
 
 export interface Catalog {
@@ -50,6 +54,9 @@ interface Row {
   crop_9x16: number | null;
   crop_4x5: number | null;
   format_fit: string[];
+  tags: string[];
+  emotion: string | null;
+  people_present: boolean | null;
 }
 
 interface SegRow {
@@ -65,6 +72,7 @@ interface SegRow {
   crop_9x16: number | null;
   energy: string | null;
   loopable: boolean | null;
+  tags: string[];
 }
 
 const clean = (s: string, max: number) => s.replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, max);
@@ -100,7 +108,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
   const media = await query<Row>(
     `SELECT m.id AS media_id, m.media_type, m.filename, m.duration_sec, m.captured_at, a.category, a.description,
             a.aesthetic_score, a.opening_shot_score, a.content_potential, a.hook_strength, a.crop_9x16, a.crop_4x5,
-            a.format_fit
+            a.format_fit, a.tags, a.emotion, (a.data->'people'->>'present')::boolean AS people_present
      FROM media_items m JOIN LATERAL (
        SELECT * FROM media_analyses x WHERE x.media_id = m.id ORDER BY analysis_version DESC LIMIT 1) a ON true
      WHERE m.trip_id = $1 AND m.status = 'ready'
@@ -109,7 +117,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
   );
   const segs = await query<SegRow>(
     `SELECT id, media_id, start_sec, end_sec, description, potential, quality_score, camera_movement,
-            hook_strength, crop_9x16, energy, loopable
+            hook_strength, crop_9x16, energy, loopable, tags
      FROM video_segments WHERE trip_id = $1 ORDER BY media_id, start_sec`,
     [tripId]
   );
@@ -131,6 +139,8 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
       crop4x5: m.crop_4x5,
       formatFit: m.format_fit ?? [],
       dayIndex: days.get(m.media_id) ?? null,
+      emotion: m.emotion,
+      peoplePresent: m.people_present,
     };
     if (m.media_type === 'photo') {
       all.push({
@@ -141,6 +151,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
         crop9x16: m.crop_9x16,
         energy: null,
         loopable: null,
+        tags: m.tags ?? [],
         quality: m.aesthetic_score,
         description: m.description,
         potential: m.content_potential,
@@ -158,6 +169,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
       crop9x16: m.crop_9x16,
       energy: null,
       loopable: null,
+      tags: m.tags ?? [],
       quality: m.aesthetic_score,
       description: m.description,
       potential: m.content_potential,
@@ -179,6 +191,7 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
         crop9x16: s.crop_9x16,
         energy: s.energy,
         loopable: s.loopable,
+        tags: s.tags ?? [],
         quality: s.quality_score,
         description: `${s.description}${s.camera_movement ? ` (camera: ${s.camera_movement})` : ''}`,
         potential: s.potential,
@@ -235,4 +248,23 @@ export async function buildCatalog(tripId: string, maxEntries = 220): Promise<Ca
     text: [summary, ...lines].join('\n'),
     stats: { photos: p, videos: v, segments: segs.length, categories, truncated: entries.length < all.length },
   };
+}
+
+/** The catalog as the requirements matcher sees it. */
+export function toFootage(entries: CatalogEntry[]): Footage[] {
+  return entries.map((e) => ({
+    ref: e.ref,
+    mediaType: e.mediaType,
+    category: e.category,
+    description: e.description,
+    potential: e.potential,
+    tags: e.tags,
+    quality: e.quality,
+    hook: e.hook,
+    crop9x16: e.crop9x16,
+    energy: e.energy,
+    loopable: e.loopable,
+    emotion: e.emotion,
+    peoplePresent: e.peoplePresent,
+  }));
 }

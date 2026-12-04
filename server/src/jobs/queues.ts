@@ -80,6 +80,8 @@ export const enqueue = {
 /** Hourly maintenance (preview retention). A job scheduler runs it once per interval across all workers. */
 export async function scheduleMaintenance() {
   await getQueues().maintenance.upsertJobScheduler('retention-sweep', { every: 60 * 60_000 }, { name: 'retention-sweep' });
+  // Daily creator-radar scan (a no-op until Meta credentials are configured)
+  await getQueues().maintenance.upsertJobScheduler('radar-scan', { every: 24 * 60 * 60_000 }, { name: 'radar-scan' });
 }
 
 export async function closeQueues() {

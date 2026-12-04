@@ -25,6 +25,8 @@ export interface ScoreInput {
   modelStorytelling: number;
   trendKind: 'verified' | 'evergreen' | 'ai_concept';
   trendFreshness: Freshness | null;
+  /** 0-100: how completely the trip's footage covers the trend's requirements (null = no requirements) */
+  trendCoverage?: number | null;
   /** Clip sets of the other ideas in the same run */
   otherClipSets: Array<Set<string>>;
 }
@@ -64,7 +66,7 @@ export function scoreIdea(input: ScoreInput): { score: number; breakdown: ScoreB
     );
   }
 
-  const trendRelevance =
+  const trendBase =
     input.trendKind === 'verified'
       ? input.trendFreshness === 'fresh'
         ? 90
@@ -72,6 +74,11 @@ export function scoreIdea(input: ScoreInput): { score: number; breakdown: ScoreB
       : input.trendKind === 'evergreen'
         ? 60
         : 45;
+  const coverage = input.trendCoverage ?? null;
+  const trendRelevance = coverage === null || input.trendKind === 'ai_concept' ? trendBase : clamp(trendBase * (0.6 + 0.4 * (coverage / 100)));
+  if (coverage !== null && coverage < 100 && input.trendKind !== 'ai_concept') {
+    explanation.push(`Your footage covers ${coverage}% of what this format needs.`);
+  }
   explanation.push(
     input.trendKind === 'verified'
       ? `Matches a verified trend (${input.trendFreshness ?? 'unknown'} data).`

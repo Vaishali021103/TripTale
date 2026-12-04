@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { AdminPage } from './pages/AdminPage';
 import { AuthProvider, RequireAuth } from './components/Auth';
 import { DashboardPage } from './pages/DashboardPage';
 import { IdeaPage } from './pages/IdeaPage';
@@ -37,6 +38,7 @@ export default function App() {
             <Route path="/ideas/:ideaId" element={<IdeaPage />} />
             <Route path="/trends" element={<TrendsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/admin" element={<AdminPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -65,6 +65,13 @@ export function requireCsrfHeader(req: Request, _res: Response, next: NextFuncti
   next();
 }
 
+/** Admin-only area: trend curation and the creator radar. */
+export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  if (!req.user) return next(new AppError('Please sign in to continue.', 401, 'UNAUTHENTICATED'));
+  if (req.user.role !== 'admin') return next(new AppError('This area is for TripTale admins.', 403, 'FORBIDDEN'));
+  next();
+}
+
 export function userId(req: Request): string {
   if (!req.user) throw new AppError('Please sign in to continue.', 401, 'UNAUTHENTICATED');
   return req.user.id;

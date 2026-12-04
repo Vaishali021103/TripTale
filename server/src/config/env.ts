@@ -83,6 +83,12 @@ const schema = z.object({
   INSTAGRAM_GRAPH_ACCESS_TOKEN: z.string().default(''),
   INSTAGRAM_BUSINESS_ACCOUNT_ID: z.string().default(''),
   INSTAGRAM_GRAPH_VERSION: z.string().default('v23.0'),
+  /** Comma-separated emails that get the admin role (trend curation, creator radar). */
+  ADMIN_EMAILS: z.string().default(''),
+  /** Days a verified trend stays live after an admin verifies it. */
+  TREND_VERIFIED_DAYS: z.coerce.number().int().min(1).default(21),
+  /** A creator's Reel is an outlier when its views (or likes) reach this multiple of the creator's median. */
+  RADAR_OUTLIER_RATIO: z.coerce.number().min(1.5).default(3),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -132,6 +138,7 @@ export const env = {
   instagramConfigured: Boolean(raw.INSTAGRAM_GRAPH_ACCESS_TOKEN && raw.INSTAGRAM_BUSINESS_ACCOUNT_ID),
   strategistModel: raw.GEMINI_STRATEGIST_MODEL || raw.GEMINI_MODEL,
   googleRedirectUri: `${raw.PUBLIC_API_URL}/api/auth/google/callback`,
+  adminEmails: new Set(raw.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)),
   migrationsDir: path.join(serverRoot, 'migrations'),
   loadedEnvFiles,
 };

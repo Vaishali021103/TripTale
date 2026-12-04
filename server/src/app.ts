@@ -6,7 +6,8 @@ import { pinoHttp } from 'pino-http';
 import { getAIProvider } from './ai/registry.js';
 import { env } from './config/env.js';
 import { pool } from './db/pool.js';
-import { loadUser, requireCsrfHeader, requireUser } from './http/auth.js';
+import { loadUser, requireAdmin, requireCsrfHeader, requireUser } from './http/auth.js';
+import { adminRouter } from './http/routes/adminRoutes.js';
 import { accountRouter } from './http/routes/accountRoutes.js';
 import { authRouter } from './http/routes/authRoutes.js';
 import { ideaRouter, strategistRouter } from './http/routes/ideaRoutes.js';
@@ -105,6 +106,7 @@ export function createApp() {
   api.post('/ideas/:ideaId/regenerate', aiLimiter);
   api.use('/ideas', ideaRouter);
   api.use('/trends', trendRouter);
+  api.use('/admin', requireAdmin, adminRouter);
   api.use('/', accountRouter);
 
   app.use('/api', api);

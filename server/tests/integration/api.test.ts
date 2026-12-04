@@ -224,27 +224,34 @@ describe('content strategist', () => {
   });
 });
 
-describe('trends', () => {
-  it('separates evergreen formats from user-verified trends and reports missing live data', async () => {
+describe('trends (user side)', () => {
+  it('shows the evergreen library, labels it honestly, and reports no live data', async () => {
     const { agent } = await login('a@test.dev');
-    let res = await agent.get('/api/trends');
+    const res = await agent.get('/api/trends');
     expect(res.body.liveDataAvailable).toBe(false);
+    expect(res.body.trends.length).toBeGreaterThanOrEqual(30);
     expect(res.body.trends.every((t: { kind: string }) => t.kind === 'evergreen')).toBe(true);
-
-    const created = await agent
-      .post('/api/trends')
-      .set(CSRF)
-      .send({ title: 'Window seat POV', description: 'Many slow train window reels this week', sourceUrl: 'https://www.instagram.com/reel/x/' });
-    expect(created.status).toBe(201);
-    expect(created.body.trend).toMatchObject({ kind: 'verified', sourceProvider: 'user_verified', freshness: 'fresh' });
-
-    res = await agent.get('/api/trends');
-    expect(res.body.liveDataAvailable).toBe(true);
   });
 
-  it('rejects non-https trend sources', async () => {
+  it('sends user suggestions to the admin queue instead of the live library', async () => {
     const { agent } = await login('a@test.dev');
-    const res = await agent.post('/api/trends').set(CSRF).send({ title: 'Bad', description: 'no source link here', sourceUrl: 'http://x.com' });
+    const created = await agent
+      .post('/api/trends/suggestions')
+      .set(CSRF)
+      .send({ title: 'Window seat POV', description: 'Many slow train window reels', sourceUrl: 'https://www.instagram.com/reel/x/' });
+    expect(created.status).toBe(201);
+    expect(created.body.trend).toMatchObject({ status: 'suggested', sourceProvider: 'user_suggestion' });
+    const mine = (await agent.get('/api/trends')).body;
+    expect(mine.trends.some((t: { status: string }) => t.status === 'suggested')).toBe(true); // visible to its author
+    expect(mine.liveDataAvailable).toBe(false); // but not live
+
+    const { agent: other } = await login('b@test.dev');
+    expect((await other.get('/api/trends')).body.trends.some((t: { status: string }) => t.status === 'suggested')).toBe(false);
+  });
+
+  it('rejects non-https suggestion links', async () => {
+    const { agent } = await login('a@test.dev');
+    const res = await agent.post('/api/trends/suggestions').set(CSRF).send({ title: 'Bad link', sourceUrl: 'http://x.com' });
     expect(res.status).toBe(400);
   });
 });

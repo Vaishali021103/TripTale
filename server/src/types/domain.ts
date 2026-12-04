@@ -50,6 +50,7 @@ export interface User {
   email: string;
   name: string;
   avatarUrl: string | null;
+  role: 'user' | 'admin';
 }
 
 export interface Trip {
@@ -185,6 +186,28 @@ export interface Trend {
   evidence: Record<string, unknown>;
   discoveredAt: string;
   lastVerifiedAt: string | null;
+  status: TrendStatus;
+  /** Footage requirements (see src/trends/requirements.ts); {} for trends without any */
+  requirements: Record<string, unknown>;
+  audio: TrendAudio | null;
+  exampleUrls: string[];
+  pacing: string | null;
+  textPattern: string | null;
+  expiresAt: string | null;
+  createdBy: string | null;
+  reviewedBy: string | null;
+  reviewNote: string | null;
+}
+
+export type TrendStatus = 'suggested' | 'draft' | 'active' | 'archived';
+
+export interface TrendAudio {
+  /** trending_sound = a specific sound observed trending; vibe = a style direction only */
+  kind: 'trending_sound' | 'vibe';
+  title: string | null;
+  artist: string | null;
+  url: string | null;
+  note: string | null;
 }
 
 export interface ScoreBreakdown {
