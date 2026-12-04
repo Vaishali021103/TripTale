@@ -105,6 +105,7 @@ describe('model output schemas', () => {
       lighting: 'soft', composition: 'rule of thirds', visual_quality: 'high',
       aesthetic_score: 140, opening_shot_score: -5, interesting_details: [], content_potential: [],
       storytelling_opportunities: [], caption_ideas: [], pov_ideas: [], themes: [],
+      instagram: { hook_strength: 50, subject_box: null, text_space: 'top', emotion: 'calm', format_fit: [] },
     };
     const parsed = PhotoAnalysisSchema.parse(fitToSchema(PhotoAnalysisSchema, raw));
     expect(parsed.description).toHaveLength(600);

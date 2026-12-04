@@ -72,6 +72,8 @@ export async function processMedia(mediaId: string, attempt: number, maxAttempts
         height: (swap ? meta.width : meta.height) ?? item.height,
         thumbnailKey: thumbKey,
         previewKey,
+        previewsExpiredAt: null,
+        previewsCreatedAt: new Date().toISOString(),
       });
     } else {
       const info = await probe(original);
@@ -96,6 +98,8 @@ export async function processMedia(mediaId: string, attempt: number, maxAttempts
         capturedAt: item.capturedAt ?? info.creationTime,
         thumbnailKey: thumbKey,
         previewKey,
+        previewsExpiredAt: null,
+        previewsCreatedAt: new Date().toISOString(),
       });
     }
 

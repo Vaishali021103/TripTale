@@ -73,6 +73,14 @@ function baseVisual(filename: string, kind: 'photo' | 'video', destination: stri
     caption_ideas: [],
     pov_ideas: [],
     themes: [category],
+    // Mock: no subject detection, so crop scores fall back to the "scenery" rule
+    instagram: {
+      hook_strength: Math.max(0, q - 20),
+      subject_box: null,
+      text_space: 'top' as const,
+      emotion: 'neutral' as const,
+      format_fit: (kind === 'photo' ? ['carousel_slide'] : ['reel_broll']) as Array<'carousel_slide' | 'reel_broll'>,
+    },
   };
 }
 
@@ -104,6 +112,9 @@ export class MockProvider implements AIProvider {
         camera_movement: motion === 'static' ? 'static' : 'moving',
         quality_score: 50 + hashInt(`${input.filename}${i}`, 40),
         tags: ['mock', motion],
+        hook_strength: i === 0 ? 60 : 40,
+        subject_box: null,
+        loopable: false,
       });
     }
     return {

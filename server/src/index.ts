@@ -1,6 +1,7 @@
 import './providers/media/index.js';
 import { createApp } from './app.js';
-import { env } from './config/env.js';
+import { configReport, env } from './config/env.js';
+import { startupHint } from './lib/startupHint.js';
 import { runMigrations } from './db/migrate.js';
 import { pool } from './db/pool.js';
 import { sessionsRepo } from './db/repos/users.js';
@@ -10,6 +11,7 @@ import { logger } from './lib/logger.js';
 import { seedEvergreenTrends } from './trends/trendService.js';
 
 async function bootstrap() {
+  for (const line of configReport()) logger.info(line);
   if (env.usingDevSecrets && !env.isProd) {
     logger.warn('SESSION_SECRET / TOKEN_ENCRYPTION_KEY not set: using development-only derived secrets.');
   }
@@ -36,6 +38,8 @@ async function bootstrap() {
 }
 
 bootstrap().catch((err) => {
-  logger.error({ err }, 'Failed to start TripTale API');
+  const hint = startupHint(err);
+  if (hint) logger.error(hint);
+  else logger.error({ err }, 'Failed to start TripTale API');
   process.exit(1);
 });

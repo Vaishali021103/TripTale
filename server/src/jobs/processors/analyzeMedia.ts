@@ -11,8 +11,9 @@ import { query } from '../../db/pool.js';
 import { analysesRepo, eventsRepo, mediaRepo, type NewSegment } from '../../db/repos/media.js';
 import { tripsRepo } from '../../db/repos/trips.js';
 import { childLogger } from '../../lib/logger.js';
-import { analyzeMotion, extractFrame, planSampleTimes } from '../../media/ffmpeg.js';
-import { motionWindows, validateSegments } from '../../media/segments.js';
+import { analyzeMotion, extractFrame, motionBetween, planSampleTimes } from '../../media/ffmpeg.js';
+import { energyLevel, motionWindows, validateSegments } from '../../media/segments.js';
+import { cropFit } from '../../instagram/crop.js';
 import { getStorage } from '../../storage/ObjectStorage.js';
 import type { MediaItem, Trip } from '../../types/domain.js';
 
@@ -39,6 +40,9 @@ export function buildSearchDocument(item: Pick<MediaItem, 'filename' | 'mediaTyp
     a.objects.join(' '),
     a.lighting,
     a.content_potential.join(' '),
+    a.instagram.format_fit.map((f) => f.replace('_', ' ')).join(' '),
+    a.instagram.emotion !== 'neutral' ? a.instagram.emotion : '',
+    a.instagram.hook_strength >= 70 ? 'strong hook opener scroll-stopping' : '',
     a.themes.join(' '),
     a.interesting_details.join(' '),
     transcript ? `speech: ${transcript.slice(0, 500)}` : '',
@@ -106,12 +110,17 @@ async function analyzeVideo(item: MediaItem, trip: Trip, tmp: string) {
   }
   const segments: NewSegment[] = report.segments.map((s) => ({
     ...s,
+    crop9x16: item.width && item.height ? cropFit(item.width, item.height, s.subjectBox, '9x16').score : null,
+    // Measured, not guessed: mean FFmpeg frame-difference score inside the segment
+    energy: energyLevel(motionBetween(motion, s.startSec, s.endSec)),
     searchDocument: [
       s.description,
       s.potential.join(' '),
       s.tags.join(' '),
       s.cameraMovement ?? '',
       s.shotType ?? '',
+      (s.hookStrength ?? 0) >= 70 ? 'strong hook opener scroll-stopping' : '',
+      s.loopable ? 'seamless loop' : '',
       `video ${output.category}`,
       output.location.basis !== 'none' && output.location.name ? output.location.name : '',
       item.filename.replace(/[_\-.]+/g, ' '),
@@ -171,6 +180,13 @@ export async function analyzeMedia(mediaId: string, attempt: number, maxAttempts
         aestheticScore: Math.round(o.aesthetic_score),
         openingShotScore: Math.round(o.opening_shot_score),
         contentPotential: o.content_potential,
+        hookStrength: Math.round(o.instagram.hook_strength),
+        crop9x16: item.width && item.height ? cropFit(item.width, item.height, o.instagram.subject_box, '9x16').score : null,
+        crop4x5: item.width && item.height ? cropFit(item.width, item.height, o.instagram.subject_box, '4x5').score : null,
+        textSpace: o.instagram.text_space,
+        emotion: o.instagram.emotion,
+        formatFit: o.instagram.format_fit,
+        subjectBox: o.instagram.subject_box,
         transcript: r.transcript,
         data: { ...o, pipeline: r.extra },
         searchDocument: buildSearchDocument(item, o, r.transcript),

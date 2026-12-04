@@ -15,6 +15,7 @@ import { enqueue } from '../../jobs/queues.js';
 import { embedForMedia } from '../../jobs/processors/analyzeMedia.js';
 import { query } from '../../db/pool.js';
 import { getStorage, storageKeys } from '../../storage/ObjectStorage.js';
+import { getTripTimeline } from '../../instagram/timelineService.js';
 import { AppError } from '../../utils/AppError.js';
 import { userId } from '../auth.js';
 import { handler, idParam } from '../util.js';
@@ -154,6 +155,15 @@ tripRouter.get(
       eventsRepo.recent(trip.id, 15),
     ]);
     res.json({ stats: trip.stats, sources, latestRun, events });
+  })
+);
+
+/** Days and stops of the trip, grouped by capture time. */
+tripRouter.get(
+  '/:tripId/timeline',
+  handler(async (req, res) => {
+    const trip = await ownTrip(req, idParam(req, 'tripId'));
+    res.json(await getTripTimeline(trip.id));
   })
 );
 

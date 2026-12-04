@@ -3,6 +3,7 @@ import { Film, ImageOff, MapPin, Mic, Pause, Play, RotateCcw, X } from 'lucide-r
 import { api, mediaUrl } from '../lib/api';
 import { range, ts } from '../lib/format';
 import type { MediaItem, VideoSegment } from '../lib/types';
+import { CropBadge, EnergyBadge, HookBadge, InstagramPanel } from './instagram';
 import { MockBadge, Pill, Spinner } from './ui';
 
 export function MediaThumb({
@@ -122,8 +123,16 @@ function SegmentRow({ seg, active, onPlay }: { seg: VideoSegment; active: boolea
         <span className="rounded-md bg-charcoal px-1.5 py-0.5 font-mono text-[11px] text-white">{range(seg.startSec, seg.endSec)}</span>
         <span className="text-xs text-muted">quality {seg.qualityScore}</span>
         {seg.cameraMovement && <span className="text-xs text-muted">· {seg.cameraMovement}</span>}
+        <EnergyBadge energy={seg.energy} />
       </div>
       <p className="mt-1.5 text-sm text-charcoal">{seg.description}</p>
+      {(seg.hookStrength !== null || seg.crop9x16 !== null || seg.loopable) && (
+        <div className="mt-2 flex flex-wrap items-center gap-1">
+          <HookBadge score={seg.hookStrength} />
+          <CropBadge target="9:16" score={seg.crop9x16} />
+          <EnergyBadge energy={null} loopable={seg.loopable} />
+        </div>
+      )}
       {seg.potential.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-1">
           {seg.potential.map((p) => (
@@ -135,6 +144,22 @@ function SegmentRow({ seg, active, onPlay }: { seg: VideoSegment; active: boolea
       )}
     </button>
   );
+}
+
+/** Explains why there's nothing to play: still processing, or removed by the 30-day Google Photos policy. */
+export function PreviewUnavailable({ media }: { media: Pick<MediaItem, 'status' | 'previewsExpiredAt' | 'provider'> }) {
+  if (media.previewsExpiredAt) {
+    return (
+      <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm text-muted">
+        <p className="font-medium text-charcoal">Preview removed after 30 days</p>
+        <p className="mt-1">
+          To respect Google Photos’ data rules, I only keep previews for 30 days. Everything I learned about this moment is still here.
+          Re-select it with “Select from Google Photos” on the trip page to preview it again (no extra AI cost).
+        </p>
+      </div>
+    );
+  }
+  return <div className="rounded-2xl bg-stone-100 p-10 text-center text-sm text-muted">Preview not ready yet ({media.status}).</div>;
 }
 
 /** Full view of one media item: preview, every detected segment, and the analysis (detected vs assumed). */
@@ -184,7 +209,7 @@ export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { media
               ) : media.previewKey ? (
                 <img src={mediaUrl.preview(media.id)} alt={a?.description ?? media.filename} className="w-full rounded-2xl object-contain" />
               ) : (
-                <div className="rounded-2xl bg-stone-100 p-10 text-center text-sm text-muted">Preview not ready yet ({media.status}).</div>
+                <PreviewUnavailable media={media} />
               )}
               {media.segments && media.segments.length > 0 && (
                 <div>
@@ -212,6 +237,7 @@ export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { media
                     {a.openingShotScore >= 70 && <Pill tone="peach">great opener</Pill>}
                   </div>
                   <p className="text-sm leading-relaxed text-charcoal">{a.description}</p>
+                  <InstagramPanel a={a} />
                   <div className="rounded-2xl border border-stone-200 bg-surface p-3 text-sm">
                     <div className="flex items-center gap-1.5 font-medium">
                       <MapPin className="h-4 w-4 text-lavender-600" /> Location

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import fs from 'fs';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -7,9 +8,20 @@ import { z } from 'zod';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(__dirname, '../..');
 
-// server/.env takes precedence over the repository root .env
-dotenv.config({ path: path.join(serverRoot, '.env'), quiet: true });
-dotenv.config({ path: path.join(serverRoot, '../.env'), quiet: true });
+/**
+ * Loads server/.env, then the repository-root .env. Real environment variables win, then the first
+ * file with a NON-EMPTY value: an empty `KEY=` (e.g. a copied .env.example) never hides a real value
+ * set in the other file.
+ */
+const ENV_FILES = [path.join(serverRoot, '.env'), path.resolve(serverRoot, '../.env')];
+const loadedEnvFiles: string[] = [];
+for (const file of ENV_FILES) {
+  if (!fs.existsSync(file)) continue;
+  loadedEnvFiles.push(file);
+  for (const [key, value] of Object.entries(dotenv.parse(fs.readFileSync(file)))) {
+    if ((process.env[key] === undefined || process.env[key] === '') && value !== '') process.env[key] = value;
+  }
+}
 
 const bool = (def: boolean) =>
   z
@@ -45,7 +57,10 @@ const schema = z.object({
   GEMINI_EMBEDDING_MODEL: z.string().default('gemini-embedding-2'),
   /** Force the mock provider even when a key is set (tests). */
   AI_FORCE_MOCK: bool(false),
-  ANALYSIS_VERSION: z.coerce.number().int().default(1),
+  // v2: Instagram shot intelligence (hook strength, crop safety, text space, format fit)
+  ANALYSIS_VERSION: z.coerce.number().int().default(2),
+  /** Google Photos thumbnails/previews are deleted after this many days (analysis + IDs are kept). */
+  PREVIEW_RETENTION_DAYS: z.coerce.number().int().min(1).default(30),
   AI_DAILY_TOKEN_BUDGET: z.coerce.number().int().default(2_000_000),
   AI_MAX_ANALYZED_ITEMS_PER_TRIP: z.coerce.number().int().default(3000),
   VIDEO_MAX_ANALYSIS_SEC: z.coerce.number().default(600),
@@ -118,6 +133,25 @@ export const env = {
   strategistModel: raw.GEMINI_STRATEGIST_MODEL || raw.GEMINI_MODEL,
   googleRedirectUri: `${raw.PUBLIC_API_URL}/api/auth/google/callback`,
   migrationsDir: path.join(serverRoot, 'migrations'),
+  loadedEnvFiles,
 };
+
+/** Startup diagnostics: where config came from and what each integration is missing (never values). */
+export function configReport(): string[] {
+  const missing = (...keys: Array<keyof typeof raw>) => keys.filter((k) => !raw[k]);
+  const line = (name: string, keys: Array<keyof typeof raw>, fallback: string) => {
+    const m = missing(...keys);
+    return m.length ? `${name}: NOT configured (missing ${m.join(', ')}) — ${fallback}` : `${name}: configured`;
+  };
+  return [
+    loadedEnvFiles.length
+      ? `Config loaded from: ${loadedEnvFiles.join(', ')}`
+      : `No .env file found. Looked for: ${ENV_FILES.join(', ')} (on Windows, check the file isn't named ".env.txt")`,
+    line('Google sign-in / Photos', ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'], 'dev login and uploads only'),
+    raw.AI_FORCE_MOCK ? 'AI: mock forced (AI_FORCE_MOCK=true)' : line('Gemini AI', ['GEMINI_API_KEY'], 'using the labeled mock provider'),
+    line('Instagram live trends', ['INSTAGRAM_GRAPH_ACCESS_TOKEN', 'INSTAGRAM_BUSINESS_ACCOUNT_ID'], 'evergreen + admin trends only'),
+    `Google Photos previews are kept ${raw.PREVIEW_RETENTION_DAYS} days`,
+  ];
+}
 
 export type Env = typeof env;

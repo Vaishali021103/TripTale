@@ -10,7 +10,7 @@ import { freshnessOf, trendsForTrip } from '../trends/trendService.js';
 import type { Trend, Trip } from '../types/domain.js';
 import { AppError } from '../utils/AppError.js';
 import { buildCatalog, type Catalog } from './catalog.js';
-import { groundClips, resolveRef, type GroundedClip } from './grounding.js';
+import { groundClips, humanizeRefs, resolveRef, type GroundedClip } from './grounding.js';
 import { clipKey, scoreIdea } from './scoring.js';
 
 const log = childLogger('strategist');
@@ -92,7 +92,7 @@ export async function runStrategist(runId: string): Promise<void> {
     const hiddenGems = out.hidden_gems
       .map((h) => ({ entry: resolveRef(h.ref, catalog), reason: h.reason }))
       .filter((h): h is { entry: NonNullable<typeof h.entry>; reason: string } => Boolean(h.entry))
-      .map((h) => ({ mediaId: h.entry.mediaId, segmentId: h.entry.segmentId, reason: h.reason }));
+      .map((h) => ({ mediaId: h.entry.mediaId, segmentId: h.entry.segmentId, reason: humanizeRefs(h.reason, catalog) }));
     const gemKeys = new Set(hiddenGems.map((h) => h.segmentId ?? h.mediaId));
 
     const clipSets = prepared.map((p) => new Set(p.clips.map(clipKey)));
@@ -118,7 +118,7 @@ export async function runStrategist(runId: string): Promise<void> {
         title: p.raw.title,
         category: p.raw.category,
         format: p.raw.format,
-        concept: p.raw.concept,
+        concept: humanizeRefs(p.raw.concept, catalog),
         hook: p.raw.hook,
         pov: p.raw.pov,
         caption: p.raw.caption,
@@ -126,7 +126,7 @@ export async function runStrategist(runId: string): Promise<void> {
         audioSuggestion: p.raw.audio_suggestion,
         trendId: p.trend?.id ?? null,
         trendKind,
-        reasoning: p.raw.reasoning,
+        reasoning: humanizeRefs(p.raw.reasoning, catalog),
         score,
         scoreBreakdown: breakdown,
         seriesParts: p.raw.series_parts,
@@ -150,8 +150,8 @@ export async function runStrategist(runId: string): Promise<void> {
       provider: provider.name,
       model: res.model,
       isMock: provider.isMock,
-      summary: out.summary,
-      contentGaps: out.content_gaps,
+      summary: humanizeRefs(out.summary, catalog),
+      contentGaps: out.content_gaps.map((g) => ({ title: g.title, detail: humanizeRefs(g.detail, catalog) })),
       hiddenGems,
       liveTrendsAvailable: liveAvailable,
       trendIds: trends.map((t) => t.id),

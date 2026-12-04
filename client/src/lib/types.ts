@@ -96,6 +96,13 @@ export interface MediaAnalysis {
   isMock: boolean;
   provider: string;
   model: string;
+  /** Instagram signals (null for media analyzed before analysis v2) */
+  hookStrength: number | null;
+  crop9x16: number | null;
+  crop4x5: number | null;
+  textSpace: string | null;
+  emotion: string | null;
+  formatFit: string[];
   data: Record<string, unknown> & {
     lighting?: string;
     composition?: string;
@@ -118,6 +125,10 @@ export interface VideoSegment {
   cameraMovement: string | null;
   qualityScore: number;
   tags: string[];
+  hookStrength: number | null;
+  crop9x16: number | null;
+  energy: 'static' | 'gentle' | 'dynamic' | null;
+  loopable: boolean | null;
 }
 
 export interface MediaItem {
@@ -138,6 +149,8 @@ export interface MediaItem {
   error: string | null;
   thumbnailKey: string | null;
   previewKey: string | null;
+  /** Set when Google Photos previews were removed by the 30-day retention policy */
+  previewsExpiredAt: string | null;
   createdAt: string;
   analysis: MediaAnalysis | null;
   segments?: VideoSegment[];
@@ -159,6 +172,8 @@ export interface SearchHit {
   tags: string[];
   potential: string[];
   quality: number;
+  hookStrength: number | null;
+  crop9x16: number | null;
   isMock: boolean;
   score: number;
   matchedBy: string[];
@@ -187,6 +202,7 @@ export interface IdeaClip {
   filename: string;
   mediaType: MediaType;
   durationSec: number | null;
+  previewsExpiredAt: string | null;
   segmentDescription: string | null;
 }
 
@@ -295,4 +311,22 @@ export interface Health {
   google: { configured: boolean };
   media: { ffmpeg: boolean; ffprobe: boolean };
   storage: string;
+}
+
+export interface TimelineStop {
+  dayIndex: number;
+  stopIndex: number;
+  startAt: string;
+  endAt: string;
+  mediaIds: string[];
+  photos: number;
+  videos: number;
+  topCategories: string[];
+  coverMediaId: string;
+  label: string;
+}
+
+export interface Timeline {
+  days: Array<{ dayIndex: number; date: string; stops: TimelineStop[] }>;
+  undated: string[];
 }

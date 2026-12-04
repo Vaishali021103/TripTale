@@ -93,3 +93,17 @@ export function groundClips(idea: Pick<StrategistIdeaOutput, 'clips'>, catalog: 
 export function resolveRef(ref: string, catalog: Catalog): CatalogEntry | null {
   return resolve(ref, catalog);
 }
+
+const fmt = (sec: number) => `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+/**
+ * Replaces internal catalog refs (P3, V1S2, V4) that leak into user-facing text with what they point to,
+ * e.g. "IMG_9773.HEIC" or "IMG_5620.MOV (00:03-00:08)". Unknown refs are left untouched.
+ */
+export function humanizeRefs(text: string, catalog: Catalog): string {
+  return text.replace(/\b(?:photo |video |segment |clip )?(P\d+|V\d+S\d+|V\d+)\b/gi, (match, ref: string) => {
+    const e = catalog.byRef.get(ref.toUpperCase()) ?? catalog.videos.get(ref.toUpperCase());
+    if (!e) return match;
+    return e.startSec !== null && e.endSec !== null ? `${e.filename} (${fmt(e.startSec)}-${fmt(e.endSec)})` : e.filename;
+  });
+}
