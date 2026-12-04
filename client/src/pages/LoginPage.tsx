@@ -13,7 +13,7 @@ const GOOGLE_ERRORS: Record<string, string> = {
 };
 
 export function LoginPage() {
-  const { me, loading, refresh } = useAuth();
+  const { me, loading, serverDown, refresh } = useAuth();
   const [params] = useSearchParams();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,8 +44,14 @@ export function LoginPage() {
         <h1 className="mt-5 text-2xl font-bold tracking-tight">Welcome to TripTale</h1>
         <p className="mt-1.5 text-sm text-muted">Sign in to start turning your trip footage into a content plan.</p>
         <div className="mt-6 space-y-3">
+          {serverDown && (
+            <ErrorNote
+              message="Can't reach the TripTale server. Check the terminal running “npm run dev” for the error — usually Docker (PostgreSQL/Redis) isn't running: start Docker Desktop and run “docker compose up -d”."
+              onRetry={() => void refresh()}
+            />
+          )}
           {(error || googleError) && <ErrorNote message={error ?? GOOGLE_ERRORS[googleError!] ?? `Sign-in error: ${googleError}`} />}
-          {me?.auth.google ? (
+          {serverDown ? null : me?.auth.google ? (
             <a
               href={googleAuthUrl('login', returnTo)}
               className="flex w-full items-center justify-center gap-2 rounded-full border border-stone-200 bg-surface px-4 py-3 text-sm font-semibold hover:bg-stone-50"

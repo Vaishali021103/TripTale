@@ -9,6 +9,7 @@ import type {
   SearchHit,
   StrategistRun,
   StrategistView,
+  Timeline,
   Trend,
   Trip,
   TripStats,
@@ -92,6 +93,7 @@ export const api = {
   deleteTrip: (id: string) => del<void>(`/trips/${id}`),
   progress: (id: string) =>
     get<{ stats: TripStats; sources: MediaSource[]; latestRun: StrategistRun | null; events: ProcessingEvent[] }>(`/trips/${id}/progress`),
+  timeline: (id: string) => get<Timeline>(`/trips/${id}/timeline`),
   resume: (id: string) => post<{ queuedProcessing: number; queuedAnalysis: number }>(`/trips/${id}/resume`),
 
   startPicker: (tripId: string) => post<{ source: MediaSource; pickerUri: string }>(`/trips/${tripId}/google-photos/sessions`),

@@ -7,19 +7,25 @@ import { Spinner } from './ui';
 interface AuthState {
   me: MeResponse | null;
   loading: boolean;
+  /** True when the API could not be reached at all (as opposed to "signed out"). */
+  serverDown: boolean;
   refresh: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthState>({ me: null, loading: true, refresh: async () => undefined });
+const AuthContext = createContext<AuthState>({ me: null, loading: true, serverDown: false, refresh: async () => undefined });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [serverDown, setServerDown] = useState(false);
   const refresh = useCallback(async () => {
     try {
       setMe(await api.me());
+      setServerDown(false);
     } catch {
+      // Unknown state: don't claim anything about how the server is configured
       setMe({ user: null, auth: { devLogin: false, google: false } });
+      setServerDown(true);
     } finally {
       setLoading(false);
     }
@@ -27,7 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  return <AuthContext.Provider value={{ me, loading, refresh }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ me, loading, serverDown, refresh }}>{children}</AuthContext.Provider>;
 }
 
 export const useAuth = () => useContext(AuthContext);

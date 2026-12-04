@@ -30,6 +30,46 @@ const log = childLogger('gemini');
 
 export class AIOutputError extends Error {}
 
+/** The provider stayed overloaded/rate-limited after retries. The message is safe to show users. */
+export class AIUnavailableError extends Error {
+  constructor(readonly status: number | null) {
+    super(
+      status === 429
+        ? 'The AI quota is temporarily exhausted. Please try again in a minute.'
+        : 'Gemini is overloaded right now. Please try again in a minute.'
+    );
+  }
+}
+
+/** HTTP status of a transient provider error (overload, rate limit, internal), or null if not transient. */
+export function transientStatus(err: unknown): number | null {
+  const e = err as { status?: number; code?: number; message?: string };
+  const status = typeof e?.status === 'number' ? e.status : typeof e?.code === 'number' ? e.code : null;
+  if (status !== null && [429, 500, 502, 503, 504].includes(status)) return status;
+  const m = /"code"\s*:\s*(429|500|502|503|504)\b/.exec(e?.message ?? '') ?? /\b(UNAVAILABLE|RESOURCE_EXHAUSTED)\b/.exec(e?.message ?? '');
+  if (!m) return null;
+  return m[1] === 'RESOURCE_EXHAUSTED' ? 429 : m[1] === 'UNAVAILABLE' ? 503 : Number(m[1]);
+}
+
+/**
+ * Retries transient provider errors with exponential backoff + jitter (default ~2s, 5s, 12s).
+ * Non-transient errors (bad request, invalid key) fail immediately.
+ */
+export async function withRetry<T>(fn: () => Promise<T>, delaysMs: number[] = [2000, 5000, 12000]): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      const status = transientStatus(err);
+      if (status === null) throw err;
+      if (attempt >= delaysMs.length) throw new AIUnavailableError(status);
+      const wait = delaysMs[attempt] * (0.8 + Math.random() * 0.4);
+      log.warn({ status, attempt: attempt + 1, waitMs: Math.round(wait) }, 'Transient AI error; retrying');
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
+
 function extractJson(text: string): unknown {
   const cleaned = text.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
   return JSON.parse(cleaned);
@@ -60,7 +100,7 @@ export class GeminiProvider implements AIProvider {
     let lastError = '';
     for (let attempt = 0; attempt < 2; attempt++) {
       const contentParts = attempt === 0 ? parts : [...parts, { text: `Your previous answer was invalid (${lastError}). Return valid JSON matching the schema exactly.` }];
-      const res = await this.client.models.generateContent({
+      const res = await withRetry(() => this.client.models.generateContent({
         model,
         contents: [{ role: 'user', parts: contentParts }],
         config: {
@@ -69,7 +109,7 @@ export class GeminiProvider implements AIProvider {
           temperature: opts.temperature ?? 0.4,
           ...(opts.mediaResolution ? { mediaResolution: opts.mediaResolution } : {}),
         },
-      });
+      }));
       usage.inputTokens += res.usageMetadata?.promptTokenCount ?? 0;
       usage.outputTokens += res.usageMetadata?.candidatesTokenCount ?? 0;
       usage.totalTokens += res.usageMetadata?.totalTokenCount ?? 0;
@@ -154,21 +194,21 @@ export class GeminiProvider implements AIProvider {
       const batch = prefixed.slice(i, i + 50);
       // One Content per text: a plain string[] is treated as parts of ONE content by gemini-embedding-2
       // and returns a single aggregated vector (verified against the live API).
-      const res = await this.client.models.embedContent({
+      const res = await withRetry(() => this.client.models.embedContent({
         model: this.embeddingModel,
         contents: batch.map((text) => ({ role: 'user', parts: [{ text }] })),
         config: { outputDimensionality: EMBEDDING_DIMENSIONS },
-      });
+      }));
       let embeddings = res.embeddings ?? [];
       if (embeddings.length !== batch.length) {
         // Defensive: if a model still aggregates, embed individually instead
         embeddings = [];
         for (const text of batch) {
-          const single = await this.client.models.embedContent({
+          const single = await withRetry(() => this.client.models.embedContent({
             model: this.embeddingModel,
             contents: text,
             config: { outputDimensionality: EMBEDDING_DIMENSIONS },
-          });
+          }));
           embeddings.push(single.embeddings![0]);
         }
       }

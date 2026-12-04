@@ -1,3 +1,4 @@
+import { INSTAGRAM } from '../instagram/formats.js';
 import type { RegenerateInput, StrategistInput, TripContext, VideoInput } from './AIProvider.js';
 
 function tripLine(trip: TripContext): string {
@@ -16,12 +17,24 @@ const GROUNDING = [
   '- Scores must be honest: ordinary or blurry shots score low.',
 ].join('\n');
 
+const INSTAGRAM_GUIDE = [
+  'INSTAGRAM SIGNALS (this footage is being planned for Instagram Reels, Stories and carousels):',
+  '- hook_strength: would this stop a thumb in the first second? 85+ only for genuinely striking shots (dramatic reveal, peak',
+  '  action, unusual view, strong emotion). Pleasant but ordinary scenery is 30-60. Blurry, dark or accidental frames < 25.',
+  '- subject_box: tight box around the main subject (person, landmark, dish) as fractions of the frame; null for wide scenery',
+  '  with no single subject. It is used to check whether vertical 9:16 and 4:5 crops keep the subject.',
+  '- text_space: calm area (sky, wall, water, plain ground) where on-screen text could sit without covering the subject.',
+  '- emotion: the feeling conveyed. Never identify or name people.',
+  '- format_fit: up to 4 Instagram uses (reel_hook, reel_broll, reel_payoff, pov_shot, story_frame, carousel_cover, carousel_slide, grid_post).',
+].join('\n');
+
 export function photoPrompt(filename: string, capturedAt: string | null, trip: TripContext): string {
   return [
     "You are TripTale's travel photo analyst. You help a traveler find Instagram content opportunities in their own photos.",
     tripLine(trip),
     `Photo filename: "${filename}"${capturedAt ? `, captured ${capturedAt}` : ''}.`,
     GROUNDING,
+    INSTAGRAM_GUIDE,
     'Assess visual quality, lighting, composition, opening-shot suitability, storytelling and Instagram content potential.',
     'Caption and POV ideas should be specific to what is in this photo, not generic travel clichés.',
   ].join('\n\n');
@@ -49,6 +62,8 @@ export function videoPrompt(input: VideoInput): string {
     'SEGMENTS: identify the interesting, usable moments (typically 2-10). Each segment needs precise start_sec and end_sec in seconds',
     `(decimals allowed) within 0 and ${input.analyzedDurationSec.toFixed(1)}. Prefer 2-8 second clean takes; avoid shaky or accidental footage.`,
     'Describe what happens in each segment and how it could be used (opening shot, transition, POV, ending, b-roll, reveal...).',
+    INSTAGRAM_GUIDE,
+    'For each segment also give hook_strength, subject_box (null if none) and loopable (end flows naturally back into start).',
     'AUDIO: transcribe any speech verbatim. Note ambient sounds. For music, describe only the style/mood — never name a song as trending.',
   ]
     .filter(Boolean)
@@ -65,6 +80,9 @@ export function strategistPrompt(input: StrategistInput): string {
     tripLine(input.trip),
     'MEDIA CATALOG (the ONLY footage that exists). Each line: ref | type | timing | quality | category | description | potential.',
     'Photos are P<n>. Video segments are V<n>S<m> with exact start-end seconds. Whole videos are V<n> (use segments when possible).',
+    'Instagram signals per line: hookNN = scroll-stopping strength of the moment (0-100); 9:16ok = survives a vertical crop,',
+    '9:16cutNN% = a vertical crop would cut NN% of the subject (avoid for Reels/Stories); static/gentle/dynamic = measured motion;',
+    'loop = loops seamlessly; dayN = which day of the trip. Open Reels with the strongest hooks, use 9:16ok clips for Reels and Stories.',
     input.catalog,
     'TREND REFERENCES. Each has a kind:',
     '- verified: a current trend observed on a real source (cite it via trend_ref when you use it)',
@@ -79,10 +97,16 @@ export function strategistPrompt(input: StrategistInput): string {
     `TASK: Propose ${input.ideaCount} diverse, specific content ideas (Reels, carousels, posts, and at least one multi-part series if the footage supports it).`,
     'Rules:',
     '- Every clip ref MUST be copied exactly from the catalog. Never invent files, refs or timestamps.',
+    '- Filenames are labels, NOT evidence: base every idea on the description of what is actually in the media.',
+    '  If a filename suggests something the description does not show (e.g. "mountain.mp4" described as a city street), trust the description.',
     '- Optional start_sec/end_sec must lie inside the referenced segment; otherwise null.',
     '- Order clips as they should appear. Explain in reasoning why they work together.',
+    '- Refs (P3, V1S2) are for the clips field ONLY. In titles, concept, reasoning, summary and gaps, describe footage by its content ("the lakeside walk"), never by ref.',
     '- Mix categories (POV, cinematic, diary, food, hidden gems, relatable/funny, guides, emotional...). Avoid generic, repetitive ideas.',
     '- Hooks are the first line/on-screen text: short, specific to this footage, scroll-stopping.',
+    `- Instagram limits: at most ${INSTAGRAM.maxHashtags} hashtags per post (mix destination + niche), captions under ${INSTAGRAM.maxCaptionChars} characters,`,
+    `  carousels up to ${INSTAGRAM.maxCarouselItems} slides, Story frames up to ${INSTAGRAM.storyFrameMaxSec}s. Keep Reels short (typically 7-45s; only Reels under 3 minutes are recommended).`,
+    '- Write keyword-rich captions (place names, activities) so Instagram search can find the post.',
     '- Use trend_ref only when the idea genuinely uses that format; null for original concepts.',
     '- Mark is_hidden_gem for ideas built on strong footage the traveler might overlook.',
     '- content_gaps: concrete shots or story beats missing from the footage.',

@@ -12,6 +12,9 @@ const seg = (start: number, end: number, quality = 70, description = 'scene'): R
   camera_movement: null,
   quality_score: quality,
   tags: ['Mountain'],
+  hook_strength: 50,
+  subject_box: null,
+  loopable: false,
 });
 
 describe('validateSegments', () => {

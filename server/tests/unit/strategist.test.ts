@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { diversePick, type Catalog, type CatalogEntry } from '../../src/strategist/catalog.js';
-import { groundClips } from '../../src/strategist/grounding.js';
+import { groundClips, humanizeRefs } from '../../src/strategist/grounding.js';
 import { scoreIdea } from '../../src/strategist/scoring.js';
 
 const entry = (over: Partial<CatalogEntry>): CatalogEntry => ({
@@ -136,5 +136,16 @@ describe('diversePick', () => {
     ];
     const picked = diversePick(items, 4);
     expect(new Set(picked.map((p) => p.category))).toEqual(new Set(['mountain', 'food', 'city']));
+  });
+});
+
+describe('humanizeRefs', () => {
+  it('replaces internal catalog refs in user-facing text with filenames and timestamps', () => {
+    expect(humanizeRefs('Photo P1 pairs well with V1S2.', cat)).toBe('a.jpg pairs well with v.mp4 (00:18-00:25).');
+    expect(humanizeRefs('Open on v1 for context', cat)).toBe('Open on v.mp4 for context');
+  });
+
+  it('leaves unknown refs and look-alikes inside words alone', () => {
+    expect(humanizeRefs('Shot on an MP4 camera, see P99', cat)).toBe('Shot on an MP4 camera, see P99');
   });
 });

@@ -22,6 +22,24 @@ Architecture, the Phase 0 assessment and design decisions: **[docs/ARCHITECTURE.
 | Trends | Evergreen dataset, user-verified trends (source link and verification date), Instagram Graph API hashtag provider (optional), freshness labels, explicit "no live data" messaging |
 | Data controls | Delete trip, delete media, delete account (revokes Google, removes all stored previews); AI usage tracking and daily token budget |
 
+## Instagram shot intelligence (Phase 1)
+
+Every photo, video, and individual video moment is scored for Instagram:
+
+| Signal | How it's produced |
+|---|---|
+| **Hook strength** (0-100) | Gemini, with a strict rubric: 85+ only for genuinely scroll-stopping shots |
+| **9:16 / 4:5 crop safety** | Gemini reports where the main subject is; the crop is then **computed exactly** for Reels/Stories (9:16) and carousels (4:5) |
+| **Energy** (static / gentle / dynamic) | **Measured** with FFmpeg frame differences, not guessed |
+| **Loopable, text space, emotion, format fit** | Gemini (never identifies people) |
+| **Trip timeline** (days → stops) | Grouped deterministically from capture times |
+
+These feed the strategist (strong openers, vertical-safe clips for Reels/Stories, max 5 hashtags) and the Media Library filters (**Strong hooks**, **9:16-safe**). Bump `ANALYSIS_VERSION` to re-analyze existing media.
+
+## Google Photos data retention
+
+Thumbnails and low-res previews of Google Photos items are **deleted after 30 days** (`PREVIEW_RETENTION_DAYS`), by an hourly job. The AI analysis, moments and Google media IDs are kept, so ideas stay intact. Re-selecting the items in Google Photos regenerates previews without new AI cost. Direct uploads are not affected. Google's Photos API policy also rules out face clustering and using user media to train models; TripTale does neither.
+
 ## Quick start
 
 Requirements: Node 20+ (tested on 24), Docker.
@@ -34,6 +52,18 @@ npm run dev                   # API http://localhost:5000 (runs migrations + wor
 ```
 
 Open http://localhost:5173 → **Continue as local developer** → create a trip → upload some photos and videos → watch the progress → **Media Library** search → **Your Strategist → Find content ideas**.
+
+### Troubleshooting
+
+The first lines `npm run dev` prints show which `.env` file was loaded and what each integration is missing (values are never printed).
+
+| Symptom | Cause / fix |
+|---|---|
+| `Cannot reach PostgreSQL (port 5433)` or Redis (`6380`); login page says "Can't reach the TripTale server" | Start **Docker Desktop**, run `docker compose up -d`, wait for `docker compose ps` to show postgres *healthy*, restart `npm run dev`. |
+| "Google sign-in isn't configured" | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` not loaded: the file must be exactly `.env` (not `.env.txt`) in the repo root; restart after editing. |
+| Google: `redirect_uri_mismatch` | Add `http://localhost:5000/api/auth/google/callback` to the OAuth client's **Authorized redirect URIs**. |
+| Google: "has not completed the verification process" | Add the Google account under **Audience → Test users**. |
+| "Gemini is overloaded right now" | Temporary provider overload. TripTale already retried automatically; try again in a minute. |
 
 ### Turning on the real integrations
 

@@ -7,6 +7,7 @@ export const QUEUES = {
   process: 'triptale-process',
   analyze: 'triptale-analyze',
   strategist: 'triptale-strategist',
+  maintenance: 'triptale-maintenance',
 } as const;
 
 export interface IngestJob {
@@ -39,6 +40,7 @@ let queues: {
   process: Queue<MediaJob>;
   analyze: Queue<MediaJob>;
   strategist: Queue<StrategistJob>;
+  maintenance: Queue;
 } | null = null;
 
 export function getQueues() {
@@ -50,8 +52,9 @@ export function getQueues() {
       analyze: new Queue<MediaJob>(QUEUES.analyze, { connection, defaultJobOptions }),
       strategist: new Queue<StrategistJob>(QUEUES.strategist, {
         connection,
-        defaultJobOptions: { ...defaultJobOptions, attempts: 2 },
+        defaultJobOptions: { ...defaultJobOptions, attempts: 3, backoff: { type: 'exponential', delay: 30_000 } },
       }),
+      maintenance: new Queue(QUEUES.maintenance, { connection, defaultJobOptions: { ...defaultJobOptions, attempts: 1 } }),
     };
   }
   return queues;
@@ -73,6 +76,11 @@ export const enqueue = {
     ),
   strategist: (runId: string) => getQueues().strategist.add('strategist', { runId }, { jobId: `strategist-${runId}` }),
 };
+
+/** Hourly maintenance (preview retention). A job scheduler runs it once per interval across all workers. */
+export async function scheduleMaintenance() {
+  await getQueues().maintenance.upsertJobScheduler('retention-sweep', { every: 60 * 60_000 }, { name: 'retention-sweep' });
+}
 
 export async function closeQueues() {
   if (!queues) return;

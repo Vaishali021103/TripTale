@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, CheckCircle2, ClipboardCopy, Heart, History, Maximize2, Music, RefreshCw, X } from 'lucide-react';
-import { ClipPlayer, MediaDetailModal, MediaThumb } from '../components/media';
+import { ClipPlayer, MediaDetailModal, MediaThumb, PreviewUnavailable } from '../components/media';
 import { Button, Card, ErrorNote, MockBadge, PageHeader, Pill, ScoreRing, Spinner, TrendKindBadge, inputClass } from '../components/ui';
 import { api } from '../lib/api';
 import { IDEA_CATEGORY_LABELS, label, range } from '../lib/format';
@@ -136,7 +136,13 @@ export function IdeaPage() {
               <h2 className="font-semibold">Suggested footage, in order</h2>
               <span className="text-xs text-muted">Every clip is a real file from your library</span>
             </div>
+            {clip?.previewsExpiredAt && (
+              <div className="mt-4">
+                <PreviewUnavailable media={{ status: 'ready', previewsExpiredAt: clip.previewsExpiredAt, provider: 'google_photos' }} />
+              </div>
+            )}
             {clip &&
+              !clip.previewsExpiredAt &&
               (clip.mediaType === 'video' ? (
                 <ClipPlayer key={clip.id} mediaId={clip.mediaId} start={clip.startSec} end={clip.endSec} className="mt-4" />
               ) : (

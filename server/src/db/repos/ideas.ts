@@ -11,6 +11,7 @@ export interface IdeaClipView extends IdeaClip {
   mediaType: 'photo' | 'video';
   durationSec: number | null;
   thumbnailKey: string | null;
+  previewsExpiredAt: string | null;
   segmentDescription: string | null;
 }
 
@@ -31,7 +32,8 @@ export interface IdeaFilter {
 async function attachClips(ideas: Array<ContentIdea & Record<string, unknown>>): Promise<IdeaWithClips[]> {
   if (!ideas.length) return [];
   const rows = await query(
-    `SELECT c.*, m.filename, m.media_type, m.duration_sec, m.thumbnail_key, s.description AS segment_description
+    `SELECT c.*, m.filename, m.media_type, m.duration_sec, m.thumbnail_key, m.previews_expired_at,
+            s.description AS segment_description
      FROM idea_clips c JOIN media_items m ON m.id = c.media_id LEFT JOIN video_segments s ON s.id = c.segment_id
      WHERE c.idea_id = ANY($1) ORDER BY c.position`,
     [ideas.map((i) => i.id)]

@@ -14,6 +14,10 @@ export interface SearchFilters {
   contentPotential?: string;
   from?: string;
   to?: string;
+  /** Only moments with hook strength >= this (0-100) */
+  minHook?: number;
+  /** Only media/segments whose main subject survives a 9:16 crop */
+  verticalSafe?: boolean;
   limit?: number;
 }
 
@@ -33,6 +37,8 @@ export interface SearchHit {
   tags: string[];
   potential: string[];
   quality: number;
+  hookStrength: number | null;
+  crop9x16: number | null;
   isMock: boolean;
   score: number;
   matchedBy: string[];
@@ -72,11 +78,15 @@ export async function searchMedia(userId: string, q: string, f: SearchFilters = 
   if (f.to) add("COALESCE(m.captured_at, m.created_at) < (?::date + interval '1 day')", f.to);
   const potentialIdx = f.contentPotential ? (params.push(`%${f.contentPotential}%`), params.length) : null;
   const extra = cond.length ? `AND ${cond.join(' AND ')}` : '';
-  params.push(Math.min(f.limit ?? 40, 100));
-  const limitIdx = params.length;
 
   const potentialMedia = potentialIdx ? `AND EXISTS (SELECT 1 FROM unnest(a.content_potential) p WHERE p ILIKE $${potentialIdx})` : '';
   const potentialSeg = potentialIdx ? `AND EXISTS (SELECT 1 FROM unnest(s.potential) p WHERE p ILIKE $${potentialIdx})` : '';
+  // Instagram filters apply per branch: whole-media rows use the analysis, segments their own signals
+  const hookIdx = typeof f.minHook === 'number' ? (params.push(f.minHook), params.length) : null;
+  const igMedia = [hookIdx ? `AND a.hook_strength >= $${hookIdx}` : '', f.verticalSafe ? 'AND a.crop_9x16 >= 90' : ''].join(' ');
+  const igSeg = [hookIdx ? `AND s.hook_strength >= $${hookIdx}` : '', f.verticalSafe ? 'AND s.crop_9x16 >= 90' : ''].join(' ');
+  params.push(Math.min(f.limit ?? 40, 100));
+  const limitIdx = params.length;
 
   const sql = `
     WITH q AS (SELECT $2::vector AS v, websearch_to_tsquery('english', $3) AS tq),
@@ -84,22 +94,24 @@ export async function searchMedia(userId: string, q: string, f: SearchFilters = 
       SELECT 'media' AS kind, m.id AS media_id, NULL::uuid AS segment_id, m.trip_id, t.name AS trip_name, m.filename,
              m.media_type, m.duration_sec, NULL::float8 AS start_sec, NULL::float8 AS end_sec, a.description, a.category,
              a.tags, a.content_potential AS potential, a.aesthetic_score AS quality, a.opening_shot_score AS opener, a.is_mock,
+             a.hook_strength, a.crop_9x16,
              CASE WHEN a.embedding IS NULL OR q.v IS NULL THEN 0 ELSE 1 - (a.embedding <=> q.v) END AS vsim,
              ts_rank(a.search_tsv, q.tq) AS trank, a.search_tsv @@ q.tq AS text_match
       FROM media_analyses a
       JOIN media_items m ON m.id = a.media_id AND m.analysis_version = a.analysis_version
       JOIN trips t ON t.id = m.trip_id, q
-      WHERE m.user_id = $1 AND m.status = 'ready' ${extra} ${potentialMedia}
+      WHERE m.user_id = $1 AND m.status = 'ready' ${extra} ${potentialMedia} ${igMedia}
       UNION ALL
       SELECT 'segment', m.id, s.id, m.trip_id, t.name, m.filename, m.media_type, m.duration_sec, s.start_sec, s.end_sec,
              s.description, a.category, s.tags, s.potential, s.quality_score, a.opening_shot_score, a.is_mock,
+             s.hook_strength, s.crop_9x16,
              CASE WHEN s.embedding IS NULL OR q.v IS NULL THEN 0 ELSE 1 - (s.embedding <=> q.v) END,
              ts_rank(s.search_tsv, q.tq), s.search_tsv @@ q.tq
       FROM video_segments s
       JOIN media_items m ON m.id = s.media_id
       JOIN media_analyses a ON a.id = s.analysis_id
       JOIN trips t ON t.id = m.trip_id, q
-      WHERE m.user_id = $1 AND m.status = 'ready' ${extra} ${potentialSeg}
+      WHERE m.user_id = $1 AND m.status = 'ready' ${extra} ${potentialSeg} ${igSeg}
     )
     SELECT *, (0.6 * vsim + 0.25 * LEAST(trank * 10, 1) + 0.15 * quality / 100.0
                ${openingBoost ? "+ CASE WHEN EXISTS (SELECT 1 FROM unnest(potential) p WHERE p ILIKE '%open%') THEN 0.15 ELSE 0 END + 0.1 * opener / 100.0" : ''}) AS score

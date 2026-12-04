@@ -95,6 +95,9 @@ export interface MediaItem {
   attempts: number;
   error: string | null;
   sourceMetadata: Record<string, unknown>;
+  /** Set when Google Photos derivatives were deleted by the retention policy */
+  previewsExpiredAt: string | null;
+  previewsCreatedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -119,6 +122,13 @@ export interface MediaAnalysis {
   contentPotential: string[];
   transcript: string | null;
   data: Record<string, unknown>;
+  hookStrength: number | null;
+  crop9x16: number | null;
+  crop4x5: number | null;
+  textSpace: string | null;
+  emotion: string | null;
+  formatFit: string[];
+  subjectBox: { x0: number; y0: number; x1: number; y1: number } | null;
   createdAt: string;
 }
 
@@ -135,6 +145,10 @@ export interface VideoSegment {
   cameraMovement: string | null;
   qualityScore: number;
   tags: string[];
+  hookStrength: number | null;
+  crop9x16: number | null;
+  energy: 'static' | 'gentle' | 'dynamic' | null;
+  loopable: boolean | null;
 }
 
 export interface MediaSource {

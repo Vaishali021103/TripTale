@@ -100,9 +100,12 @@ export const mediaRepo = {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (trip_id, provider, source_media_id) DO UPDATE SET
          source_id = EXCLUDED.source_id,
-         -- a failed item gets a fresh chance when re-picked
-         status = CASE WHEN media_items.status = 'failed' THEN 'pending' ELSE media_items.status END,
-         attempts = CASE WHEN media_items.status = 'failed' THEN 0 ELSE media_items.attempts END,
+         -- a failed item, or one whose previews expired, is processed again when re-picked
+         -- (analysis is cached per version, so re-picking costs no AI tokens)
+         status = CASE WHEN media_items.status = 'failed' OR media_items.previews_expired_at IS NOT NULL
+                       THEN 'pending' ELSE media_items.status END,
+         attempts = CASE WHEN media_items.status = 'failed' OR media_items.previews_expired_at IS NOT NULL
+                         THEN 0 ELSE media_items.attempts END,
          source_metadata = EXCLUDED.source_metadata,
          updated_at = now()
        RETURNING *, (xmax = 0) AS inserted`,
@@ -204,6 +207,8 @@ export const mediaRepo = {
       duplicateOf: 'duplicate_of',
       thumbnailKey: 'thumbnail_key',
       previewKey: 'preview_key',
+      previewsExpiredAt: 'previews_expired_at',
+      previewsCreatedAt: 'previews_created_at',
       stagingKey: 'staging_key',
       error: 'error',
       mimeType: 'mime_type',
@@ -278,6 +283,14 @@ export interface NewAnalysis {
   transcript: string | null;
   data: Record<string, unknown>;
   searchDocument: string;
+  /** Instagram signals (analysis v2+) */
+  hookStrength: number | null;
+  crop9x16: number | null;
+  crop4x5: number | null;
+  textSpace: string | null;
+  emotion: string | null;
+  formatFit: string[];
+  subjectBox: Record<string, number> | null;
 }
 
 export interface NewSegment {
@@ -290,6 +303,11 @@ export interface NewSegment {
   qualityScore: number;
   tags: string[];
   searchDocument: string;
+  hookStrength: number | null;
+  crop9x16: number | null;
+  energy: 'static' | 'gentle' | 'dynamic' | null;
+  loopable: boolean | null;
+  subjectBox: Record<string, number> | null;
 }
 
 export const analysesRepo = {
@@ -312,8 +330,9 @@ export const analysesRepo = {
         await client.query<{ id: string }>(
           `INSERT INTO media_analyses (media_id, trip_id, analysis_version, provider, model, is_mock, description,
              category, tags, location_name, location_confidence, location_basis, visual_quality, aesthetic_score,
-             opening_shot_score, content_potential, transcript, data, search_document)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
+             opening_shot_score, content_potential, transcript, data, search_document, hook_strength, crop_9x16, crop_4x5,
+             text_space, emotion, format_fit, subject_box)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING id`,
           [
             a.mediaId,
             a.tripId,
@@ -334,6 +353,13 @@ export const analysesRepo = {
             a.transcript,
             a.data,
             a.searchDocument,
+            a.hookStrength,
+            a.crop9x16,
+            a.crop4x5,
+            a.textSpace,
+            a.emotion,
+            a.formatFit ?? [],
+            a.subjectBox ? JSON.stringify(a.subjectBox) : null,
           ]
         )
       ).rows[0];
@@ -343,8 +369,9 @@ export const analysesRepo = {
       for (const s of segments) {
         const seg = await client.query<{ id: string }>(
           `INSERT INTO video_segments (media_id, trip_id, analysis_id, start_sec, end_sec, description, potential,
-             shot_type, camera_movement, quality_score, tags, search_document)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+             shot_type, camera_movement, quality_score, tags, search_document, hook_strength, crop_9x16, energy,
+             loopable, subject_box)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
           [
             a.mediaId,
             a.tripId,
@@ -358,6 +385,11 @@ export const analysesRepo = {
             s.qualityScore,
             s.tags,
             s.searchDocument,
+            s.hookStrength,
+            s.crop9x16,
+            s.energy,
+            s.loopable,
+            s.subjectBox ? JSON.stringify(s.subjectBox) : null,
           ]
         );
         segmentIds.push(seg.rows[0].id);

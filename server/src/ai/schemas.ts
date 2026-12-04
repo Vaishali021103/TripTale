@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EMOTIONS, FORMAT_FITS, INSTAGRAM, TEXT_SPACES } from '../instagram/formats.js';
 import { IDEA_CATEGORIES, MEDIA_CATEGORIES } from '../types/domain.js';
 
 /**
@@ -19,6 +20,22 @@ export const LocationSchema = z.object({
     ),
   evidence: z.string().nullable().describe('What in the media supports the location (null if none)'),
 });
+
+/** Main subject's bounding box, normalized 0..1 (x0,y0 = top-left). Drives 9:16 and 4:5 crop math. */
+export const SubjectBoxSchema = z
+  .object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() })
+  .nullable()
+  .describe('Bounding box of the main subject as fractions of width/height (0..1), or null for scenery with no single subject');
+
+/** Instagram-specific signals for a photo, a whole video, or one video segment. */
+export const InstagramSignalsSchema = z.object({
+  hook_strength: score.describe('Would this stop someone scrolling in the first second? 0-100. Be strict: ordinary shots score low.'),
+  subject_box: SubjectBoxSchema,
+  text_space: z.enum(TEXT_SPACES).describe('Where on-screen text could sit without covering the subject'),
+  emotion: z.enum(EMOTIONS).describe('Dominant feeling the shot conveys (never identify people)'),
+  format_fit: z.array(z.enum(FORMAT_FITS)).max(4).describe('Instagram uses this shot suits best'),
+});
+export type InstagramSignals = z.infer<typeof InstagramSignalsSchema>;
 
 const visualFields = {
   description: z.string().max(600).describe('Grounded description of what is visible'),
@@ -43,6 +60,7 @@ const visualFields = {
   caption_ideas: shortList(3),
   pov_ideas: shortList(3),
   themes: shortList(6),
+  instagram: InstagramSignalsSchema,
 };
 
 export const PhotoAnalysisSchema = z.object(visualFields);
@@ -57,6 +75,9 @@ export const RawSegmentSchema = z.object({
   camera_movement: z.string().max(60).nullable(),
   quality_score: score,
   tags: shortList(8),
+  hook_strength: score.describe('Scroll-stopping power of this moment as a Reel opener, 0-100'),
+  subject_box: SubjectBoxSchema,
+  loopable: z.boolean().describe('Could this clip loop seamlessly (end flows back into start)?'),
 });
 export type RawSegment = z.infer<typeof RawSegmentSchema>;
 
@@ -95,7 +116,7 @@ export const StrategistIdeaSchema = z.object({
   hook: z.string().max(200),
   pov: z.string().max(200).nullable(),
   caption: z.string().max(1200),
-  hashtags: z.array(z.string().max(60)).max(15),
+  hashtags: z.array(z.string().max(60)).max(INSTAGRAM.maxHashtags).describe(`At most ${INSTAGRAM.maxHashtags} (Instagram's per-post limit)`),
   audio_suggestion: z
     .string()
     .max(200)

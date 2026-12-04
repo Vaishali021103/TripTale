@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Film, Image as ImageIcon, Search, SlidersHorizontal } from 'lucide-react';
+import { CropBadge, HookBadge } from '../components/instagram';
 import { MediaDetailModal, MediaThumb } from '../components/media';
 import { Card, EmptyState, ErrorNote, MockBadge, PageHeader, Pill, Spinner, inputClass } from '../components/ui';
 import { api } from '../lib/api';
@@ -22,6 +23,8 @@ export function LibraryPage() {
   const [q, setQ] = useState('');
   const [filters, setFilters] = useState({ tripId: '', mediaType: '', category: '', visualQuality: '', contentPotential: '', destination: '', from: '', to: '' });
   const [showFilters, setShowFilters] = useState(false);
+  const [strongHooks, setStrongHooks] = useState(false);
+  const [verticalSafe, setVerticalSafe] = useState(false);
   const [results, setResults] = useState<{ hits: SearchHit[]; semantic: boolean; query: string } | null>(null);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +42,12 @@ export function LibraryPage() {
     setSearching(true);
     setError(null);
     try {
-      const r = await api.search({ q: query, ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)) });
+      const r = await api.search({
+        q: query,
+        ...Object.fromEntries(Object.entries(filters).filter(([, v]) => v)),
+        minHook: strongHooks ? 75 : undefined,
+        verticalSafe: verticalSafe ? 'true' : undefined,
+      });
       setResults({ ...r, query });
     } catch (e) {
       setError((e as Error).message);
@@ -47,6 +55,11 @@ export function LibraryPage() {
       setSearching(false);
     }
   }
+  // Re-run the current search when an Instagram filter is toggled
+  useEffect(() => {
+    if (results) void run(results.query);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [strongHooks, verticalSafe]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(q);
@@ -79,6 +92,23 @@ export function LibraryPage() {
             className="rounded-full border border-stone-200 bg-surface px-3 py-1 text-xs text-muted hover:border-lavender-200 hover:text-lavender-600"
           >
             {ex}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+        <span className="py-1 text-muted">Instagram:</span>
+        {[
+          { on: strongHooks, set: setStrongHooks, label: 'Strong hooks only', tip: 'Moments rated 75+ for stopping the scroll' },
+          { on: verticalSafe, set: setVerticalSafe, label: '9:16-safe only', tip: 'The main subject survives a vertical Reels/Stories crop' },
+        ].map((t) => (
+          <button
+            key={t.label}
+            title={t.tip}
+            onClick={() => t.set(!t.on)}
+            className={`rounded-full border px-3 py-1 ${t.on ? 'border-lavender-500 bg-lavender-50 text-lavender-600' : 'border-stone-200 bg-surface text-muted'}`}
+          >
+            {t.label}
           </button>
         ))}
       </div>
@@ -136,6 +166,12 @@ export function LibraryPage() {
                       <MockBadge isMock={h.isMock} />
                     </div>
                     <p className="mt-1 line-clamp-2 text-sm">{h.description}</p>
+                    {(h.hookStrength !== null || h.crop9x16 !== null) && (
+                      <div className="mt-2 flex flex-wrap gap-1">
+                        <HookBadge score={h.hookStrength} />
+                        <CropBadge target="9:16" score={h.crop9x16} />
+                      </div>
+                    )}
                     <div className="mt-2 flex flex-wrap gap-1">
                       <Pill>{h.category}</Pill>
                       {h.kind === 'segment' && <Pill tone="lavender">moment</Pill>}

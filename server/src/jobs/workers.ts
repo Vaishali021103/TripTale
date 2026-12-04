@@ -5,7 +5,8 @@ import { runStrategist } from '../strategist/strategistService.js';
 import { analyzeMedia } from './processors/analyzeMedia.js';
 import { ingestPickerSession } from './processors/ingest.js';
 import { processMedia } from './processors/processMedia.js';
-import { QUEUES, redisConnection, type IngestJob, type MediaJob, type StrategistJob } from './queues.js';
+import { QUEUES, redisConnection, scheduleMaintenance, type IngestJob, type MediaJob, type StrategistJob } from './queues.js';
+import { sweepExpiredPreviews } from './retention.js';
 
 const log = childLogger('workers');
 
@@ -33,7 +34,9 @@ export function startWorkers(): Worker[] {
       { connection, concurrency: env.ANALYZE_CONCURRENCY, limiter: { max: 30, duration: 60_000 } }
     ),
     new Worker<StrategistJob>(QUEUES.strategist, (job) => runStrategist(job.data.runId), { connection, concurrency: 2 }),
+    new Worker(QUEUES.maintenance, async () => ({ expired: await sweepExpiredPreviews() }), { connection, concurrency: 1 }),
   ];
+  void scheduleMaintenance().catch((err) => log.error({ err: (err as Error).message }, 'Could not schedule maintenance'));
 
   for (const w of workers) {
     w.on('failed', (job, err) => log.warn({ queue: w.name, jobId: job?.id, attempts: job?.attemptsMade, err: err.message }, 'Job failed'));

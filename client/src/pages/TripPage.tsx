@@ -277,6 +277,45 @@ function ProgressPanel({ trip, stats, onResume }: { trip: Trip; stats: TripStats
   );
 }
 
+/** Days and stops reconstructed from capture times: the trip's story arc. */
+function TripTimeline({ tripId, refreshKey, onOpen }: { tripId: string; refreshKey: number; onOpen: (id: string) => void }) {
+  const { data, reload } = useLoad(() => api.timeline(tripId), [tripId]);
+  useEffect(() => {
+    if (refreshKey) void reload(true);
+  }, [refreshKey, reload]);
+  if (!data || data.days.length === 0) return null;
+  return (
+    <section>
+      <h2 className="mb-1 text-lg font-semibold">Your trip, day by day</h2>
+      <p className="mb-4 text-sm text-muted">
+        Grouped by when each photo and video was taken: {data.days.length} day{data.days.length === 1 ? '' : 's'},{' '}
+        {data.days.reduce((n, d) => n + d.stops.length, 0)} stops.
+      </p>
+      <div className="space-y-4">
+        {data.days.map((d) => (
+          <div key={d.dayIndex} className="rounded-3xl border border-stone-200 bg-surface p-4">
+            <div className="text-sm font-semibold">
+              Day {d.dayIndex + 1} <span className="font-normal text-muted">· {new Date(`${d.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+            </div>
+            <div className="mt-3 flex gap-3 overflow-x-auto pb-1">
+              {d.stops.map((s) => (
+                <button key={s.stopIndex} onClick={() => onOpen(s.coverMediaId)} className="w-40 shrink-0 text-left" title={s.label}>
+                  <MediaThumb mediaId={s.coverMediaId} mediaType="photo" alt={s.label} className="aspect-[4/5] rounded-2xl" />
+                  <div className="mt-1.5 truncate text-xs font-medium">{s.topCategories.join(' & ') || 'moments'}</div>
+                  <div className="text-[11px] text-muted">
+                    {new Date(s.startAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · {s.photos} photos · {s.videos} videos
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      {data.undated.length > 0 && <p className="mt-2 text-xs text-muted">{data.undated.length} items have no capture time and aren’t on the timeline.</p>}
+    </section>
+  );
+}
+
 function MediaGrid({ tripId, refreshKey }: { tripId: string; refreshKey: number }) {
   const [type, setType] = useState<'' | 'photo' | 'video'>('');
   const [limit, setLimit] = useState(60);
@@ -351,6 +390,7 @@ export function TripPage() {
   const { data, error, loading, reload, setData } = useLoad(() => api.getTrip(tripId), [tripId]);
   const [gridKey, setGridKey] = useState(0);
   const [deleting, setDeleting] = useState(false);
+  const [openMedia, setOpenMedia] = useState<string | null>(null);
   const working = Boolean(data && (data.trip.stats.processing > 0 || data.trip.stats.analysisPending > 0 || data.sources.some((s) => s.status === 'importing')));
 
   useInterval(
@@ -429,8 +469,10 @@ export function TripPage() {
             </ul>
           </details>
         )}
+        <TripTimeline tripId={trip.id} refreshKey={gridKey} onOpen={setOpenMedia} />
         <MediaGrid tripId={trip.id} refreshKey={gridKey} />
       </div>
+      {openMedia && <MediaDetailModal mediaId={openMedia} onClose={() => setOpenMedia(null)} />}
     </>
   );
 }

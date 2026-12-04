@@ -1,6 +1,7 @@
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { MEDIA_CATEGORIES } from '../../types/domain.js';
+import { query } from '../../db/pool.js';
 import { mediaRepo } from '../../db/repos/media.js';
 import { enqueue } from '../../jobs/queues.js';
 import { searchMedia } from '../../search/searchService.js';
@@ -38,6 +39,11 @@ const SearchQuery = z.object({
   contentPotential: z.string().max(80).optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  minHook: z.coerce.number().int().min(0).max(100).optional(),
+  verticalSafe: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
   limit: z.coerce.number().int().min(1).max(100).default(40),
 });
 
@@ -138,6 +144,10 @@ mediaRouter.delete(
     const storage = getStorage();
     await storage.deletePrefix(storageKeys.mediaPrefix(item.userId, item.tripId, item.id));
     if (item.stagingKey) await storage.delete(item.stagingKey);
+    // The cover falls back to the trip's first remaining thumbnail
+    await query('UPDATE trips SET cover_media_id = NULL WHERE id = $1 AND cover_media_id = $2', [item.tripId, item.id]);
+    // An idea that lost all of its clips no longer points at real footage
+    await query('DELETE FROM content_ideas i WHERE i.trip_id = $1 AND NOT EXISTS (SELECT 1 FROM idea_clips c WHERE c.idea_id = i.id)', [item.tripId]);
     res.status(204).end();
   })
 );

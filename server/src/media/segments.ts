@@ -9,6 +9,9 @@ export interface ValidSegment {
   cameraMovement: string | null;
   qualityScore: number;
   tags: string[];
+  hookStrength: number | null;
+  subjectBox: { x0: number; y0: number; x1: number; y1: number } | null;
+  loopable: boolean | null;
 }
 
 export interface SegmentValidationReport {
@@ -76,6 +79,9 @@ export function validateSegments(
       cameraMovement: s.camera_movement,
       qualityScore: Math.round(Math.min(100, Math.max(0, s.quality_score))),
       tags: s.tags.map((t) => t.toLowerCase()),
+      hookStrength: typeof s.hook_strength === 'number' ? Math.round(Math.min(100, Math.max(0, s.hook_strength))) : null,
+      subjectBox: s.subject_box ?? null,
+      loopable: typeof s.loopable === 'boolean' ? s.loopable : null,
     };
     candidates.push(seg);
     origin.set(seg, s);
@@ -99,6 +105,12 @@ export function formatTimestamp(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/** Motion level for a mean frame-difference score (same thresholds as motionWindows). */
+export function energyLevel(meanScore: number | null): 'static' | 'gentle' | 'dynamic' | null {
+  if (meanScore === null) return null;
+  return meanScore < 0.02 ? 'static' : meanScore < 0.08 ? 'gentle' : 'dynamic';
 }
 
 /** Converts a measured motion profile into labeled windows for the prompt. */
