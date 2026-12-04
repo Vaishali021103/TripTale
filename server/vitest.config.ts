@@ -13,6 +13,7 @@ export default defineConfig({
       AI_FORCE_MOCK: 'true',
       DEV_AUTH: 'true',
       STORAGE_LOCAL_ROOT: './.test-storage',
+      ADMIN_EMAILS: 'admin@test.dev',
     },
   },
 });

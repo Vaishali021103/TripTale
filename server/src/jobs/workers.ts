@@ -7,6 +7,7 @@ import { ingestPickerSession } from './processors/ingest.js';
 import { processMedia } from './processors/processMedia.js';
 import { QUEUES, redisConnection, scheduleMaintenance, type IngestJob, type MediaJob, type StrategistJob } from './queues.js';
 import { sweepExpiredPreviews } from './retention.js';
+import { radarService } from '../trends/radar/radarService.js';
 
 const log = childLogger('workers');
 
@@ -34,7 +35,11 @@ export function startWorkers(): Worker[] {
       { connection, concurrency: env.ANALYZE_CONCURRENCY, limiter: { max: 30, duration: 60_000 } }
     ),
     new Worker<StrategistJob>(QUEUES.strategist, (job) => runStrategist(job.data.runId), { connection, concurrency: 2 }),
-    new Worker(QUEUES.maintenance, async () => ({ expired: await sweepExpiredPreviews() }), { connection, concurrency: 1 }),
+    new Worker(
+      QUEUES.maintenance,
+      async (job) => (job.name === 'radar-scan' ? radarService.scanAll() : { expired: await sweepExpiredPreviews() }),
+      { connection, concurrency: 1 }
+    ),
   ];
   void scheduleMaintenance().catch((err) => log.error({ err: (err as Error).message }, 'Could not schedule maintenance'));
 

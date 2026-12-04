@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Compass, Images, LayoutDashboard, Lightbulb, LogOut, Map, Menu, Settings, Sparkles, TrendingUp, X } from 'lucide-react';
+import { Compass, Images, LayoutDashboard, Lightbulb, LogOut, Map, Menu, Settings, ShieldCheck, Sparkles, TrendingUp, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { Health } from '../lib/types';
 import { useAuth } from './Auth';
@@ -15,10 +15,11 @@ const NAV = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
-function NavItems({ onNavigate }: { onNavigate?: () => void }) {
+function NavItems({ onNavigate, isAdmin }: { onNavigate?: () => void; isAdmin: boolean }) {
+  const items = isAdmin ? [...NAV, { to: '/admin', label: 'Trend admin', icon: ShieldCheck }] : NAV;
   return (
     <nav className="flex flex-col gap-1" aria-label="Main navigation">
-      {NAV.map(({ to, label, icon: Icon }) => (
+      {items.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}
           to={to}
@@ -63,7 +64,7 @@ export function AppShell() {
         </div>
         <span className="text-lg font-bold tracking-tight">TripTale</span>
       </Link>
-      <NavItems onNavigate={() => setMobileOpen(false)} />
+      <NavItems onNavigate={() => setMobileOpen(false)} isAdmin={me?.user?.role === 'admin'} />
       <div className="mt-auto space-y-3">
         {health && (
           <div className="rounded-2xl border border-stone-200 bg-surface p-3 text-xs text-muted">

@@ -6,10 +6,11 @@ import { ideasRepo, runsRepo, type NewIdea } from '../db/repos/ideas.js';
 import { tripsRepo } from '../db/repos/trips.js';
 import { childLogger } from '../lib/logger.js';
 import { formatTimestamp } from '../media/segments.js';
-import { freshnessOf, trendsForTrip } from '../trends/trendService.js';
+import { describeRequirements } from '../trends/requirements.js';
+import { freshnessOf, trendsForTrip, type TrendMatch } from '../trends/trendService.js';
 import type { Trend, Trip } from '../types/domain.js';
 import { AppError } from '../utils/AppError.js';
-import { buildCatalog, type Catalog } from './catalog.js';
+import { buildCatalog, toFootage, type Catalog } from './catalog.js';
 import { groundClips, humanizeRefs, resolveRef, type GroundedClip } from './grounding.js';
 import { clipKey, scoreIdea } from './scoring.js';
 
@@ -19,19 +20,31 @@ function tripContext(trip: Trip) {
   return { name: trip.name, destination: trip.destination, description: trip.description, startDate: trip.startDate, endDate: trip.endDate };
 }
 
-export function formatTrendLines(trends: Trend[]): { text: string; byRef: Map<string, Trend> } {
-  const byRef = new Map<string, Trend>();
-  const lines = trends.map((t, i) => {
+/**
+ * Trend lines for the prompt. Each carries its requirements and whether THIS trip can make it, with the
+ * strongest candidate clips, so the model builds formats the footage actually supports.
+ */
+export function formatTrendLines(matches: TrendMatch[]): { text: string; byRef: Map<string, TrendMatch> } {
+  const byRef = new Map<string, TrendMatch>();
+  const lines = matches.map((m, i) => {
     const ref = `T${i + 1}`;
-    byRef.set(ref, t);
-    const fresh = freshnessOf(t);
+    byRef.set(ref, m);
+    const t = m.trend;
+    const f = m.fulfillment;
+    const audio = t.audio?.title ? `audio: ${t.audio.kind === 'trending_sound' ? 'trending sound' : 'vibe'} "${t.audio.title}"${t.audio.artist ? ` by ${t.audio.artist}` : ''}` : '';
     return [
       ref,
-      t.kind === 'verified' ? `verified (${fresh}, source: ${t.sourceProvider})` : t.kind,
+      t.kind === 'verified' ? `verified (${m.freshness}, source: ${t.sourceProvider})` : t.kind,
       t.title,
-      t.description.slice(0, 220),
+      t.description.slice(0, 200),
       t.structure ? `structure: ${t.structure}` : '',
+      t.pacing ? `pacing: ${t.pacing}` : '',
+      t.textPattern ? `on-screen text: ${t.textPattern}` : '',
+      audio,
       t.hookExamples.length ? `hooks: ${t.hookExamples.slice(0, 2).join(' / ')}` : '',
+      m.requirements ? `requires: ${describeRequirements(m.requirements)}` : '',
+      f ? (f.makeable ? `fit: makeable (coverage ${f.coverage}%)` : `fit: partial ${f.coverage}%, missing ${f.missing.join('; ')}`) : '',
+      f?.suggestedRefs.length ? `best clips: ${f.suggestedRefs.join(', ')}` : '',
     ]
       .filter(Boolean)
       .join(' | ');
@@ -42,7 +55,7 @@ export function formatTrendLines(trends: Trend[]): { text: string; byRef: Map<st
 interface PreparedIdea {
   raw: StrategistIdeaOutput;
   clips: GroundedClip[];
-  trend: Trend | null;
+  trend: TrendMatch | null;
 }
 
 export async function runStrategist(runId: string): Promise<void> {
@@ -58,8 +71,8 @@ export async function runStrategist(runId: string): Promise<void> {
     if (!catalog.entries.length) {
       throw new UnrecoverableError('No analyzed media yet. Import media and wait for analysis to finish.');
     }
-    const { trends, liveAvailable } = await trendsForTrip(trip.userId, trip.destination);
-    const trendLines = formatTrendLines(trends);
+    const { matches, liveAvailable } = await trendsForTrip(toFootage(catalog.entries));
+    const trendLines = formatTrendLines(matches);
     const ideaCount = Math.min(12, Math.max(4, Math.floor(catalog.entries.length / 3)));
 
     const res = await metered({ userId: trip.userId, tripId: trip.id, operation: 'strategist' }, (p) =>
@@ -72,7 +85,7 @@ export async function runStrategist(runId: string): Promise<void> {
         ideaCount,
         mockHints: {
           refs: catalog.entries.map((e) => ({ ref: e.ref, category: e.category, quality: e.quality, description: e.description, isVideo: e.mediaType === 'video' })),
-          trendRefs: [...trendLines.byRef.entries()].map(([ref, t]) => ({ ref, title: t.title, category: t.category })),
+          trendRefs: [...trendLines.byRef.entries()].map(([ref, m]) => ({ ref, title: m.trend.title, category: m.trend.category })),
         },
       })
     );
@@ -97,14 +110,16 @@ export async function runStrategist(runId: string): Promise<void> {
 
     const clipSets = prepared.map((p) => new Set(p.clips.map(clipKey)));
     const ideas: NewIdea[] = prepared.map((p, i) => {
-      const trendKind = p.trend?.kind === 'verified' ? 'verified' : p.trend?.kind === 'evergreen' ? 'evergreen' : 'ai_concept';
+      const t = p.trend?.trend ?? null;
+      const trendKind = t?.kind === 'verified' ? 'verified' : t?.kind === 'evergreen' ? 'evergreen' : 'ai_concept';
       const { score, breakdown } = scoreIdea({
         format: p.raw.format,
         clips: p.clips,
         modelConceptRelevance: p.raw.concept_relevance,
         modelStorytelling: p.raw.storytelling,
         trendKind,
-        trendFreshness: p.trend ? freshnessOf(p.trend) : null,
+        trendFreshness: t ? freshnessOf(t) : null,
+        trendCoverage: p.trend?.fulfillment?.coverage ?? null,
         otherClipSets: clipSets.filter((_, j) => j !== i),
       });
       const sections: string[] = [];
@@ -124,7 +139,7 @@ export async function runStrategist(runId: string): Promise<void> {
         caption: p.raw.caption,
         hashtags: p.raw.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`).replace(/\s+/g, '')),
         audioSuggestion: p.raw.audio_suggestion,
-        trendId: p.trend?.id ?? null,
+        trendId: t?.id ?? null,
         trendKind,
         reasoning: humanizeRefs(p.raw.reasoning, catalog),
         score,
@@ -154,7 +169,7 @@ export async function runStrategist(runId: string): Promise<void> {
       contentGaps: out.content_gaps.map((g) => ({ title: g.title, detail: humanizeRefs(g.detail, catalog) })),
       hiddenGems,
       liveTrendsAvailable: liveAvailable,
-      trendIds: trends.map((t) => t.id),
+      trendIds: matches.map((m) => m.trend.id),
       droppedReferences: droppedRefs,
     });
     await tripsRepo.update(trip.id, trip.userId, { aiSummary: out.summary });

@@ -1,14 +1,29 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { query } from '../../db/pool.js';
 import { trendsRepo } from '../../db/repos/trends.js';
 import { tripsRepo } from '../../db/repos/trips.js';
-import { liveSourceStatus, refreshLiveTrends, withFreshness } from '../../trends/trendService.js';
+import { buildCatalog, toFootage, type Catalog } from '../../strategist/catalog.js';
+import { matchTrends, withFreshness } from '../../trends/trendService.js';
+import type { Fulfillment } from '../../trends/requirements.js';
 import { AppError } from '../../utils/AppError.js';
 import { userId } from '../auth.js';
 import { handler, idParam } from '../util.js';
 
 export const trendRouter = Router();
+
+/** Fulfillment for the UI: catalog refs are internal, so suggested clips are returned as real media. */
+function fitForUi(f: Fulfillment, catalog: Catalog) {
+  return {
+    makeable: f.makeable,
+    coverage: f.coverage,
+    missing: f.missing,
+    needs: f.needs.map(({ need, label, min, have, ok }) => ({ need, label, min, have, ok })),
+    suggestedClips: f.suggestedRefs
+      .map((ref) => catalog.byRef.get(ref))
+      .filter((e): e is NonNullable<typeof e> => Boolean(e))
+      .map((e) => ({ mediaId: e.mediaId, segmentId: e.segmentId, filename: e.filename, mediaType: e.mediaType, startSec: e.startSec, endSec: e.endSec })),
+  };
+}
 
 trendRouter.get(
   '/',
@@ -16,99 +31,82 @@ trendRouter.get(
     const f = z
       .object({
         kind: z.enum(['verified', 'evergreen', 'ai_concept']).optional(),
+        format: z.enum(['reel', 'carousel', 'story', 'post', 'series']).optional(),
         category: z.string().max(40).optional(),
         q: z.string().max(100).optional(),
+        tripId: z.string().uuid().optional(),
       })
       .parse(req.query);
-    const trends = (await trendsRepo.listVisible(userId(req), f)).map(withFreshness);
+    const uid = userId(req);
+    const trends = await trendsRepo.listForUser(uid, f);
+
+    // "Does this fit my trip?": check every trend's requirements against the trip's analyzed footage
+    let fits: Record<string, ReturnType<typeof fitForUi>> | null = null;
+    if (f.tripId) {
+      const trip = await tripsRepo.getForUser(f.tripId, uid);
+      if (!trip) throw new AppError('Trip not found', 404, 'TRIP_NOT_FOUND');
+      const catalog = await buildCatalog(trip.id);
+      fits = {};
+      for (const m of matchTrends(trends.filter((t) => t.status === 'active'), toFootage(catalog.entries))) {
+        if (m.fulfillment) fits[m.trend.id] = fitForUi(m.fulfillment, catalog);
+      }
+    }
+    const shaped = trends.map(withFreshness);
     res.json({
-      trends,
-      sources: liveSourceStatus(),
-      liveDataAvailable: trends.some((t) => t.kind === 'verified' && (t.freshness === 'fresh' || t.freshness === 'aging')),
+      trends: shaped,
+      fits,
+      liveDataAvailable: shaped.some((t) => t.status === 'active' && t.kind === 'verified' && (t.freshness === 'fresh' || t.freshness === 'aging')),
     });
   })
 );
 
-/** A trend the user observed themselves, with a link to the source. Labeled "verified by you". */
-const UserTrend = z.object({
-  title: z.string().trim().min(3).max(140),
-  description: z.string().trim().min(10).max(800),
+/** A user spotted a format: it goes to the admin review queue, not straight into the live library. */
+const Suggestion = z.object({
   sourceUrl: z
     .string()
     .trim()
     .url()
-    .refine((u) => u.startsWith('https://'), 'Source link must be https'),
-  category: z.string().trim().max(40).default('travel_pov'),
-  format: z.enum(['reel', 'carousel', 'post', 'story', 'series']).default('reel'),
-  hookExamples: z.array(z.string().trim().max(160)).max(5).default([]),
+    .refine((u) => u.startsWith('https://'), 'Link must be https'),
+  title: z.string().trim().min(3).max(140),
+  description: z.string().trim().max(800).default(''),
   destinations: z.array(z.string().trim().max(80)).max(5).default([]),
-  audioNote: z.string().trim().max(200).optional(),
   observedPopularity: z.string().trim().max(200).optional(),
 });
 
 trendRouter.post(
-  '/',
+  '/suggestions',
   handler(async (req, res) => {
-    const t = UserTrend.parse(req.body);
-    const host = new URL(t.sourceUrl).hostname.replace(/^www\./, '');
-    const trend = await trendsRepo.createForUser({
-      userId: userId(req),
+    const s = Suggestion.parse(req.body);
+    const uid = userId(req);
+    const trend = await trendsRepo.create({
+      userId: uid,
       kind: 'verified',
       slug: null,
-      title: t.title,
-      description: t.description,
-      category: t.category,
-      format: t.format,
-      hookExamples: t.hookExamples,
+      title: s.title,
+      description: s.description || 'Suggested by a user. Awaiting review.',
+      category: 'travel_pov',
+      format: 'reel',
+      hookExamples: [],
       structure: null,
-      destinations: t.destinations,
+      destinations: s.destinations,
       tags: [],
-      sourceProvider: 'user_verified',
-      sourceUrl: t.sourceUrl,
-      evidence: {
-        verifiedBy: 'user',
-        sourceHost: host,
-        audioNote: t.audioNote ?? null,
-        observedPopularity: t.observedPopularity ?? null,
-        note: 'Added by you from a source you checked. TripTale did not measure its popularity.',
-      },
-      lastVerifiedAt: new Date().toISOString(),
+      sourceProvider: 'user_suggestion',
+      sourceUrl: s.sourceUrl,
+      exampleUrls: [s.sourceUrl],
+      evidence: { suggestedBy: 'user', observedPopularity: s.observedPopularity ?? null },
+      status: 'suggested',
+      createdBy: uid,
     });
     res.status(201).json({ trend: withFreshness(trend) });
   })
 );
 
-trendRouter.post(
-  '/:trendId/verify',
-  handler(async (req, res) => {
-    if (!(await trendsRepo.markVerified(idParam(req, 'trendId'), userId(req)))) {
-      throw new AppError('Only trends you added can be re-verified', 404, 'TREND_NOT_FOUND');
-    }
-    res.json({ ok: true });
-  })
-);
-
 trendRouter.delete(
-  '/:trendId',
+  '/suggestions/:trendId',
   handler(async (req, res) => {
-    if (!(await trendsRepo.deleteOwned(idParam(req, 'trendId'), userId(req)))) {
-      throw new AppError('Only trends you added can be deleted', 404, 'TREND_NOT_FOUND');
+    if (!(await trendsRepo.deleteOwnSuggestion(idParam(req, 'trendId'), userId(req)))) {
+      throw new AppError('Suggestion not found', 404, 'NOT_FOUND');
     }
     res.status(204).end();
-  })
-);
-
-/** Pulls fresh observations from configured live sources for a trip's destination and themes. */
-trendRouter.post(
-  '/refresh',
-  handler(async (req, res) => {
-    const { tripId } = z.object({ tripId: z.string().uuid() }).parse(req.body);
-    const trip = await tripsRepo.getForUser(tripId, userId(req));
-    if (!trip) throw new AppError('Trip not found', 404, 'TRIP_NOT_FOUND');
-    const themes = await query<{ category: string }>(
-      'SELECT category FROM media_analyses WHERE trip_id = $1 GROUP BY category ORDER BY count(*) DESC LIMIT 3',
-      [trip.id]
-    );
-    res.json(await refreshLiveTrends({ destination: trip.destination, themes: themes.map((t) => t.category) }));
   })
 );

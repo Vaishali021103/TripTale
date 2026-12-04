@@ -10,7 +10,10 @@ import type {
   StrategistRun,
   StrategistView,
   Timeline,
+  RadarCreator,
+  RadarPost,
   Trend,
+  TrendFit,
   Trip,
   TripStats,
 } from './types';
@@ -140,11 +143,33 @@ export const api = {
     post<{ idea: ContentIdea }>(`/ideas/${id}/apply`, { field, value }).then((r) => r.idea),
 
   listTrends: (q?: Query) =>
-    get<{ trends: Trend[]; sources: Array<{ id: string; label: string; available: boolean }>; liveDataAvailable: boolean }>('/trends', q),
-  addTrend: (body: Record<string, unknown>) => post<{ trend: Trend }>('/trends', body),
-  verifyTrend: (id: string) => post<unknown>(`/trends/${id}/verify`),
-  deleteTrend: (id: string) => del<void>(`/trends/${id}`),
-  refreshTrends: (tripId: string) => post<{ added: number; providers: string[] }>('/trends/refresh', { tripId }),
+    get<{ trends: Trend[]; fits: Record<string, TrendFit> | null; liveDataAvailable: boolean }>('/trends', q),
+  suggestTrend: (body: { title: string; sourceUrl: string; description?: string; destinations?: string[]; observedPopularity?: string }) =>
+    post<{ trend: Trend }>('/trends/suggestions', body),
+  deleteSuggestion: (id: string) => del<void>(`/trends/suggestions/${id}`),
+
+  admin: {
+    overview: () =>
+      get<{
+        trends: { active: number; draft: number; suggested: number; archived: number; live_verified: number };
+        radar: { configured: boolean; outlierRatio: number; creators: number; active: number; newOutliers: number };
+        liveSources: Array<{ id: string; label: string; available: boolean }>;
+        verifiedDays: number;
+      }>('/admin/overview'),
+    trends: (q?: Query) => get<{ trends: Trend[] }>('/admin/trends', q).then((r) => r.trends),
+    createTrend: (body: Record<string, unknown>) => post<{ trend: Trend }>('/admin/trends', body).then((r) => r.trend),
+    updateTrend: (id: string, body: Record<string, unknown>) => patch<{ trend: Trend }>(`/admin/trends/${id}`, body).then((r) => r.trend),
+    verifyTrend: (id: string, days?: number) => post<{ trend: Trend }>(`/admin/trends/${id}/verify`, days ? { days } : {}).then((r) => r.trend),
+    adoptTrend: (id: string) => post<{ trend: Trend }>(`/admin/trends/${id}/adopt`).then((r) => r.trend),
+    creators: () => get<{ creators: RadarCreator[]; configured: boolean }>('/admin/radar/creators'),
+    addCreator: (username: string, niche?: string) => post<{ creator: RadarCreator }>('/admin/radar/creators', { username, niche }),
+    setCreatorActive: (id: string, active: boolean) => patch<unknown>(`/admin/radar/creators/${id}`, { active }),
+    removeCreator: (id: string) => del<void>(`/admin/radar/creators/${id}`),
+    scan: () => post<{ scanned: number; failed: number; outliers: number }>('/admin/radar/scan'),
+    queue: (status = 'new') => get<{ posts: RadarPost[] }>('/admin/radar/queue', { status }).then((r) => r.posts),
+    setPostStatus: (id: string, status: 'new' | 'reviewed' | 'ignored') => patch<unknown>(`/admin/radar/posts/${id}`, { status }),
+    trendFromPost: (id: string) => post<{ trend: Trend }>(`/admin/radar/posts/${id}/trend`).then((r) => r.trend),
+  },
 
   settings: () =>
     get<{

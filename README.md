@@ -36,6 +36,16 @@ Every photo, video, and individual video moment is scored for Instagram:
 
 These feed the strategist (strong openers, vertical-safe clips for Reels/Stories, max 5 hashtags) and the Media Library filters (**Strong hooks**, **9:16-safe**). Bump `ANALYSIS_VERSION` to re-analyze existing media.
 
+## Trend library and creator radar (Phase 2)
+
+The trend library is **admin-curated** (admins are listed in `ADMIN_EMAILS`; open **Trend admin** in the sidebar).
+
+- **Formats carry footage requirements**, e.g. "Reel · 3-5 clips · needs reveal, walking×2 · 9:16-safe". Every trip is checked against them, so the strategist only gets formats the real footage can make, along with what's missing and the best candidate clips. Users see this on the Trends page under **Check against my trip**.
+- **35 seeded evergreen formats** (22 Reels, 6 carousels, 4 Stories, 2 single posts, 1 series), labeled as proven formats and never as "trending". Admins can edit or archive them; re-seeding never overwrites edits.
+- **Verified trends** (with sources, example Reels and optional trending audio) go live when published and **expire** after `TREND_VERIFIED_DAYS` unless re-verified.
+- **User suggestions**: users can send a Reel they spotted; it lands in the admin's review queue, not the live library.
+- **Creator radar**: admins add travel creators. A daily scan (or **Scan now**) uses the Instagram **Business Discovery API** to fetch their recent posts and flags **outliers**: posts at `RADAR_OUTLIER_RATIO`× (default 3×) the creator's own median views (likes if views aren't returned). One click turns an outlier into a draft trend that carries the evidence. Needs `INSTAGRAM_GRAPH_ACCESS_TOKEN` + `INSTAGRAM_BUSINESS_ACCOUNT_ID`. In Meta app **development mode** this works for people with a role on the app, such as the admin. There is no API for Instagram/Edits templates, and TripTale never scrapes.
+
 ## Google Photos data retention
 
 Thumbnails and low-res previews of Google Photos items are **deleted after 30 days** (`PREVIEW_RETENTION_DAYS`), by an hourly job. The AI analysis, moments and Google media IDs are kept, so ideas stay intact. Re-selecting the items in Google Photos regenerates previews without new AI cost. Direct uploads are not affected. Google's Photos API policy also rules out face clustering and using user media to train models; TripTale does neither.

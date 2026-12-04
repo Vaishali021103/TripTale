@@ -8,6 +8,7 @@ export interface User {
   email: string;
   name: string;
   avatarUrl: string | null;
+  role: 'user' | 'admin';
 }
 
 export interface GoogleConnection {
@@ -302,6 +303,72 @@ export interface Trend {
   discoveredAt: string;
   lastVerifiedAt: string | null;
   freshness: Freshness;
+  slug: string | null;
+  status: 'suggested' | 'draft' | 'active' | 'archived';
+  requirements: TrendRequirements | Record<string, never>;
+  requirementsSummary: string | null;
+  audio: TrendAudio | null;
+  exampleUrls: string[];
+  pacing: string | null;
+  textPattern: string | null;
+  expiresAt: string | null;
+  reviewNote: string | null;
+}
+
+export interface TrendAudio {
+  kind: 'trending_sound' | 'vibe';
+  title: string | null;
+  artist: string | null;
+  url: string | null;
+  note: string | null;
+}
+
+export const NEED_KEYS = ['opener', 'reveal', 'walking', 'people', 'candid', 'food', 'landscape', 'city', 'transport', 'sunset', 'night', 'detail', 'dynamic', 'calm', 'loop'] as const;
+export type NeedKey = (typeof NEED_KEYS)[number];
+
+export interface TrendRequirements {
+  formats: Array<'reel' | 'carousel' | 'story' | 'post'>;
+  clips: { min: number; ideal: number };
+  durationSec: { min: number; max: number } | null;
+  needs: Array<{ need: NeedKey; min: number }>;
+  vertical: boolean;
+  media: 'any' | 'photo' | 'video';
+}
+
+/** How well one trip's footage covers a trend's requirements */
+export interface TrendFit {
+  makeable: boolean;
+  coverage: number;
+  missing: string[];
+  needs: Array<{ need: NeedKey; label: string; min: number; have: number; ok: boolean }>;
+  suggestedClips: Array<{ mediaId: string; segmentId: string | null; filename: string; mediaType: MediaType; startSec: number | null; endSec: number | null }>;
+}
+
+export interface RadarCreator {
+  id: string;
+  username: string;
+  niche: string;
+  active: boolean;
+  followersCount: number | null;
+  baselineMetric: 'views' | 'likes' | null;
+  baselineMedian: number | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+}
+
+export interface RadarPost {
+  id: string;
+  username: string;
+  permalink: string | null;
+  caption: string | null;
+  mediaProductType: string | null;
+  postedAt: string | null;
+  likeCount: number | null;
+  commentsCount: number | null;
+  viewCount: number | null;
+  outlierRatio: number | null;
+  status: 'new' | 'reviewed' | 'converted' | 'ignored';
+  trendId: string | null;
 }
 
 export interface Health {
