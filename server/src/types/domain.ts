@@ -239,6 +239,10 @@ export interface IdeaClip {
   sticker: { type: string; prompt: string; options: string[] } | null;
   crop: { target: '9x16' | '4x5'; score: number; safe: boolean; center: number; axis: 'x' | 'y' | 'none' } | null;
   warning: string | null;
+  /** The AI's original pick, set once the user trims the clip (null while untouched) */
+  aiStartSec?: number | null;
+  aiEndSec?: number | null;
+  aiDurationSec?: number | null;
 }
 
 export interface ContentIdea {
@@ -266,6 +270,8 @@ export interface ContentIdea {
   isFavorite: boolean;
   isMock: boolean;
   history: Array<{ field: string; value: string; replacedAt: string }>;
+  /** Creative fields that currently hold the user's own text rather than AI output */
+  editedFields: Array<'hook' | 'caption' | 'pov'>;
   /** Compiled Instagram recipe (see src/strategist/recipe.ts); {} for ideas from before Phase 3 */
   recipe: Record<string, unknown>;
   warnings: string[];

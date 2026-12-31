@@ -2,10 +2,10 @@ import type { ContentIdea, IdeaClip, IdeaStatus, StrategistRun } from '../../typ
 import { mapRow, mapRows } from '../mappers.js';
 import { query, queryOne, withTransaction } from '../pool.js';
 
-export type NewIdea = Omit<ContentIdea, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'isFavorite' | 'history' | 'recipe' | 'warnings'> & {
+export type NewIdea = Omit<ContentIdea, 'id' | 'createdAt' | 'updatedAt' | 'status' | 'isFavorite' | 'history' | 'editedFields' | 'recipe' | 'warnings'> & {
   recipe?: Record<string, unknown>;
   warnings?: string[];
-  clips: Array<Omit<IdeaClip, 'id' | 'ideaId'>>;
+  clips: Array<Omit<IdeaClip, 'id' | 'ideaId' | 'aiStartSec' | 'aiEndSec' | 'aiDurationSec'>>;
 };
 
 export interface IdeaClipView extends IdeaClip {
@@ -43,6 +43,19 @@ async function attachClips(ideas: Array<ContentIdea & Record<string, unknown>>):
   );
   const clips = mapRows<IdeaClipView>(rows);
   return ideas.map((i) => ({ ...i, clips: clips.filter((c) => c.ideaId === i.id) }));
+}
+
+/** Keeps the recipe's total in step with the clips after a trim or restore. */
+async function touchAfterClipChange(ideaId: string) {
+  await query(
+    `UPDATE content_ideas SET updated_at = now(),
+       recipe = CASE WHEN jsonb_typeof(recipe->'totalDurationSec') = 'number'
+         THEN jsonb_set(recipe, '{totalDurationSec}', to_jsonb(
+           (SELECT round(COALESCE(sum(duration_sec), 0)::numeric, 1) FROM idea_clips WHERE idea_id = $1)))
+         ELSE recipe END
+     WHERE id = $1`,
+    [ideaId]
+  );
 }
 
 export const runsRepo = {
@@ -222,14 +235,52 @@ export const ideasRepo = {
     return Boolean(row);
   },
 
-  /** Replaces one creative field and records the previous value in history. */
-  async replaceField(id: string, userId: string, field: 'hook' | 'caption' | 'pov', value: string, previous: string) {
+  /**
+   * Replaces one creative field and records the previous value in history.
+   * source 'user' marks the field as the user's own text; 'ai' (an applied AI option) clears that mark.
+   */
+  async replaceField(
+    id: string,
+    userId: string,
+    field: 'hook' | 'caption' | 'pov',
+    value: string,
+    previous: string,
+    source: 'ai' | 'user' = 'ai'
+  ) {
     await query(
       `UPDATE content_ideas SET ${field} = $3,
          history = history || jsonb_build_array(jsonb_build_object('field', $4::text, 'value', $5::text, 'replacedAt', now())),
+         edited_fields = CASE WHEN $6::text = 'user' THEN array_append(array_remove(edited_fields, $4::text), $4::text)
+                              ELSE array_remove(edited_fields, $4::text) END,
          updated_at = now() WHERE id = $1 AND user_id = $2`,
-      [id, userId, value, field, previous]
+      [id, userId, value, field, previous, source]
     );
+  },
+
+  /** Sets a clip's source range, keeping the AI's first pick so restoreClip can bring it back. */
+  async trimClip(ideaId: string, clipId: string, startSec: number, endSec: number, durationSec: number | null) {
+    const row = await queryOne(
+      `UPDATE idea_clips SET
+         ai_start_sec = COALESCE(ai_start_sec, start_sec),
+         ai_end_sec = COALESCE(ai_end_sec, end_sec),
+         ai_duration_sec = COALESCE(ai_duration_sec, duration_sec),
+         start_sec = $3, end_sec = $4, duration_sec = $5
+       WHERE id = $2 AND idea_id = $1 RETURNING id`,
+      [ideaId, clipId, startSec, endSec, durationSec]
+    );
+    if (row) await touchAfterClipChange(ideaId);
+    return Boolean(row);
+  },
+
+  async restoreClip(ideaId: string, clipId: string) {
+    const row = await queryOne(
+      `UPDATE idea_clips SET start_sec = ai_start_sec, end_sec = ai_end_sec, duration_sec = ai_duration_sec,
+         ai_start_sec = NULL, ai_end_sec = NULL, ai_duration_sec = NULL
+       WHERE id = $2 AND idea_id = $1 AND ai_start_sec IS NOT NULL RETURNING id`,
+      [ideaId, clipId]
+    );
+    if (row) await touchAfterClipChange(ideaId);
+    return Boolean(row);
   },
 
   async listTitlesForTrip(tripId: string): Promise<string[]> {

@@ -177,7 +177,53 @@ ideaRouter.post(
 ideaRouter.post(
   '/:ideaId/apply',
   handler(async (req, res) => {
-    const body = z.object({ field: z.enum(['hook', 'caption', 'pov']), value: z.string().trim().min(1).max(1200) }).parse(req.body);
-    res.json({ idea: await applyIdeaField(userId(req), idParam(req, 'ideaId'), body.field, body.value) });
+    const body = z
+      .object({
+        field: z.enum(['hook', 'caption', 'pov']),
+        value: z.string().trim().min(1).max(1200),
+        /** 'user' when the person typed it; 'ai' (default) when they applied an AI option */
+        source: z.enum(['ai', 'user']).default('ai'),
+      })
+      .parse(req.body);
+    res.json({ idea: await applyIdeaField(userId(req), idParam(req, 'ideaId'), body.field, body.value, body.source) });
+  })
+);
+
+const MIN_CLIP_SEC = 0.5;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Trims a video clip's source range, or restores the AI's pick with { restore: true }. */
+ideaRouter.patch(
+  '/:ideaId/clips/:clipId',
+  handler(async (req, res) => {
+    const uid = userId(req);
+    const ideaId = idParam(req, 'ideaId');
+    const clipId = idParam(req, 'clipId');
+    const body = z
+      .union([
+        z.object({ restore: z.literal(true) }),
+        z.object({ startSec: z.number().min(0), endSec: z.number().positive() }),
+      ])
+      .parse(req.body);
+    const idea = await ideasRepo.getForUser(ideaId, uid);
+    if (!idea) throw new AppError('Idea not found', 404, 'IDEA_NOT_FOUND');
+    const clip = idea.clips.find((c) => c.id === clipId);
+    if (!clip) throw new AppError('Clip not found', 404, 'CLIP_NOT_FOUND');
+    if ('restore' in body) {
+      await ideasRepo.restoreClip(ideaId, clipId);
+    } else {
+      if (clip.mediaType !== 'video') throw new AppError('Only video clips can be trimmed.', 400, 'CLIP_NOT_VIDEO');
+      const max = clip.mediaDurationSec ?? Infinity;
+      const start = round1(body.startSec);
+      const end = round1(Math.min(body.endSec, max));
+      if (end - start < MIN_CLIP_SEC) {
+        throw new AppError(`A clip needs to be at least ${MIN_CLIP_SEC}s long, inside the video.`, 400, 'CLIP_TOO_SHORT');
+      }
+      // On-screen time follows the new range (clips play at normal speed); photos-only beats keep null
+      const planned = clip.aiDurationSec ?? clip.durationSec;
+      const duration = planned === null ? null : round1(end - start);
+      await ideasRepo.trimClip(ideaId, clipId, start, end, duration);
+    }
+    res.json({ idea: await ideasRepo.getForUser(ideaId, uid) });
   })
 );

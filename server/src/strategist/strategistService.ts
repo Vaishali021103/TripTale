@@ -245,10 +245,16 @@ export async function regenerateIdeaField(
   return { options: res.result.options, isMock: getAIProvider().isMock };
 }
 
-export async function applyIdeaField(userId: string, ideaId: string, field: 'hook' | 'caption' | 'pov', value: string) {
+export async function applyIdeaField(
+  userId: string,
+  ideaId: string,
+  field: 'hook' | 'caption' | 'pov',
+  value: string,
+  source: 'ai' | 'user' = 'ai'
+) {
   const idea = await ideasRepo.getForUser(ideaId, userId);
   if (!idea) throw new AppError('Idea not found', 404, 'IDEA_NOT_FOUND');
-  await ideasRepo.replaceField(ideaId, userId, field, value, idea[field] ?? '');
+  await ideasRepo.replaceField(ideaId, userId, field, value, idea[field] ?? '', source);
   return ideasRepo.getForUser(ideaId, userId);
 }
 
