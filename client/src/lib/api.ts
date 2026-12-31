@@ -157,7 +157,7 @@ export const api = {
       get<{
         trends: { active: number; draft: number; suggested: number; archived: number; live_verified: number };
         radar: { configured: boolean; outlierRatio: number; creators: number; active: number; newOutliers: number };
-        scout: { configured: boolean; newViral: number; drafts: number };
+        scout: { configured: boolean; newViral: number; drafts: number; alerts: number };
         liveSources: Array<{ id: string; label: string; available: boolean }>;
         verifiedDays: number;
       }>('/admin/overview'),

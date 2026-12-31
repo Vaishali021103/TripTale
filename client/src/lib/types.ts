@@ -426,6 +426,15 @@ export interface ScoutStatus {
   retentionDays: number;
   actors: Record<ScoutKind, string>;
   scanKinds: ScoutKind[];
+  health: Array<{
+    kind: ScoutKind;
+    actorId: string;
+    state: 'ok' | 'degraded' | 'failing' | 'unknown';
+    validRate: number | null;
+    message: string | null;
+    inputOverride: string | null;
+    lastRunAt: string | null;
+  }>;
   lastRuns: ScoutRun[];
 }
 

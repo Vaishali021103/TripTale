@@ -4,9 +4,10 @@ import { query, queryOne, withTransaction } from '../../db/pool.js';
 import { childLogger } from '../../lib/logger.js';
 import { ACTORS, type ActorSpec } from './actors.js';
 import { suggestFormats, type SuggestResult } from './clusterer.js';
+import { applyOverride, OVERRIDE_ENV } from './inputOverrides.js';
 import { defaultApifyClient, type ApifyRun } from './apifyClient.js';
 import { CountrySchema } from './normalizers/common.js';
-import { audioGrowth, budgetDecision, compareRisingAudio, isTravel, relativeVelocities, round4, velocity, viralRatio, type BudgetDecision } from './scoring.js';
+import { actorHealth, audioGrowth, budgetDecision, type ActorHealth, compareRisingAudio, isTravel, relativeVelocities, round4, velocity, viralRatio, type BudgetDecision } from './scoring.js';
 import type { ScoutBackend } from './ScoutBackend.js';
 import type { ScanContext, ScoutAudio, ScoutKind, ScoutReel } from './types.js';
 
@@ -221,7 +222,7 @@ async function saveReels(runId: string, reels: ScoutReel[], now = Date.now()) {
 async function scanOne<T>(spec: ActorSpec<T>, ctx: ScanContext, persist: (runId: string, rows: T[]) => Promise<void>): Promise<ScanRunSummary> {
   const actorId = spec.actorId();
   const maxItems = env.SCOUT_MAX_ITEMS_PER_RUN;
-  const input = spec.buildInput(ctx, maxItems);
+  const input = applyOverride(spec.buildInput(ctx, maxItems), env.scoutInputOverrides[spec.key], ctx, maxItems);
   const where = { ...(ctx.country ? { country: ctx.country } : {}), ...(ctx.keyword ? { keyword: ctx.keyword } : {}) };
   const { runId, decision } = await reserveRun(spec.key, actorId, input);
   if (!decision.allowed) {
@@ -273,6 +274,36 @@ function cleanKeywords(list: string[] | undefined): string[] {
   return [...new Set((list?.length ? list : env.scoutKeywords).map((k) => k.trim().replace(/\s+/g, ' ').toLowerCase()))].filter(
     (k) => k.length >= 2 && k.length <= 80
   );
+}
+
+export interface ActorHealthReport extends ActorHealth {
+  kind: ScoutKind;
+  actorId: string;
+  inputOverride: string | null;
+  lastRunAt: string | null;
+}
+
+/** Health of the actor currently configured for each scan kind (runs of a swapped-out actor don't count). */
+export async function actorHealthReport(): Promise<ActorHealthReport[]> {
+  const out: ActorHealthReport[] = [];
+  for (const kind of SCAN_KINDS) {
+    const actorId = ACTORS[kind].actorId();
+    const runs = mapRows<{ status: ScoutRun['status']; itemsTotal: number; itemsValid: number; error: string | null; startedAt: string }>(
+      await query(
+        `SELECT status, items_total, items_valid, error, started_at FROM scout_runs
+         WHERE kind = $1 AND actor_id = $2 AND status IN ('succeeded', 'failed') ORDER BY started_at DESC LIMIT 6`,
+        [kind, actorId]
+      )
+    );
+    out.push({
+      kind,
+      actorId,
+      inputOverride: env.scoutInputOverrides[kind] ? OVERRIDE_ENV[kind] : null,
+      lastRunAt: runs[0]?.startedAt ?? null,
+      ...actorHealth(runs),
+    });
+  }
+  return out;
 }
 
 export const scoutService = {
@@ -367,6 +398,7 @@ export const scoutService = {
       viralRatio: env.SCOUT_VIRAL_RATIO,
       retentionDays: env.SCOUT_RETENTION_DAYS,
       scanKinds: SCAN_KINDS,
+      health: await actorHealthReport(),
       lastRuns: runs,
     };
   },

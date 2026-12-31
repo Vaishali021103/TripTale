@@ -116,3 +116,52 @@ export function isTravel(r: { hashtags: string[]; caption: string | null; contex
   if (r.hashtags.some((t) => TRAVEL_TAGS.has(t.toLowerCase()))) return true;
   return Boolean(r.caption && TRAVEL_WORDS.test(r.caption));
 }
+
+export type ActorHealthState = 'ok' | 'degraded' | 'failing' | 'unknown';
+
+export interface HealthRun {
+  status: 'running' | 'succeeded' | 'failed' | 'skipped_budget';
+  itemsTotal: number;
+  itemsValid: number;
+  error: string | null;
+}
+
+export interface ActorHealth {
+  state: ActorHealthState;
+  /** Usable share of items over the recent successful runs; null without data. */
+  validRate: number | null;
+  message: string | null;
+}
+
+/** Below this usable-item share an actor is probably broken (its output format changed). */
+export const MIN_VALID_RATE = 0.5;
+
+/**
+ * Health of one actor from its most recent runs (newest first, skipped and running runs ignored).
+ * failing: the last two runs both failed. degraded: under half the items of the last three successful
+ * runs were usable, or the last two successful runs returned nothing.
+ */
+export function actorHealth(recent: HealthRun[]): ActorHealth {
+  const done = recent.filter((r) => r.status === 'succeeded' || r.status === 'failed');
+  if (!done.length) return { state: 'unknown', validRate: null, message: null };
+  const ok = done.filter((r) => r.status === 'succeeded').slice(0, 3);
+  const total = ok.reduce((n, r) => n + r.itemsTotal, 0);
+  const valid = ok.reduce((n, r) => n + r.itemsValid, 0);
+  const validRate = total > 0 ? Math.round((valid / total) * 100) / 100 : null;
+
+  if (done.length >= 2 && done[0].status === 'failed' && done[1].status === 'failed') {
+    const err = (done[0].error ?? 'unknown error').trim().replace(/[.!?]?$/, '.');
+    return { state: 'failing', validRate, message: `The last two runs failed: ${err}` };
+  }
+  if (validRate !== null && validRate < MIN_VALID_RATE) {
+    return {
+      state: 'degraded',
+      validRate,
+      message: `Only ${Math.round(validRate * 100)}% of recent items were usable. The actor's output format has probably changed: update the normalizer or swap the actor.`,
+    };
+  }
+  if (ok.length >= 2 && ok[0].itemsTotal === 0 && ok[1].itemsTotal === 0) {
+    return { state: 'degraded', validRate, message: 'The last two runs returned no items. Check the actor’s input on its Store page.' };
+  }
+  return { state: 'ok', validRate, message: null };
+}

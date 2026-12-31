@@ -220,3 +220,50 @@ describe('trend scout: weekly job and retention', () => {
     expect((await query('SELECT shortcode FROM scout_reels')).map((r) => r.shortcode)).toEqual(['SYNtrvUS01']);
   });
 });
+
+describe('trend scout: hardening (S4)', () => {
+  it('flags a broken actor without affecting the other scans', async () => {
+    // The trending-Reels actor changed its output format: items no longer have shortcodes
+    const base = plan;
+    plan = (input) =>
+      input.includeExampleReels || typeof input.query === 'string'
+        ? base(input)
+        : { items: [{ id: 1, renamedEverything: true }, { id: 2 }, { id: 3 }, ...(TRENDING[String(input.country)] ?? []).slice(0, 1)], usageTotalUsd: 0.02 };
+    await scoutService.runWeekly();
+    await scoutService.runWeekly();
+
+    const admin = await login('admin@test.dev');
+    const status = (await admin.get('/api/admin/scout')).body;
+    const byKind = Object.fromEntries(status.health.map((h: { kind: string }) => [h.kind, h]));
+    expect(byKind.trending_reels).toMatchObject({ state: 'degraded', validRate: 0.25, actorId: 'instagram-data-api/instagram-trending-reels-scraper' });
+    expect(byKind.trending_reels.message).toMatch(/output format has probably changed/);
+    expect(byKind.trending_audio).toMatchObject({ state: 'ok', validRate: 1 });
+    expect(byKind.reels_search).toMatchObject({ state: 'ok' });
+    // Other scans still stored their data
+    expect((await query('SELECT * FROM scout_audio_snapshots')).length).toBeGreaterThan(0);
+    expect((await query("SELECT * FROM scout_reels WHERE source = 'search'")).length).toBe(3);
+    expect((await admin.get('/api/admin/overview')).body.scout).toMatchObject({ configured: true, alerts: 1 });
+
+    // Swapping the actor via env starts its health afresh
+    env.SCOUT_ACTOR_TRENDING_REELS = 'someone-else/instagram-trending-reels';
+    const swapped = (await admin.get('/api/admin/scout')).body.health.find((h: { kind: string }) => h.kind === 'trending_reels');
+    expect(swapped).toMatchObject({ state: 'unknown', actorId: 'someone-else/instagram-trending-reels' });
+    expect((await admin.get('/api/admin/overview')).body.scout.alerts).toBe(0);
+  });
+
+  it('flags an actor whose last two runs failed', async () => {
+    plan = (input) => (typeof input.query === 'string' ? { finalStatus: 'FAILED', usageTotalUsd: 0.01 } : { items: [], usageTotalUsd: 0.01 });
+    await scoutService.runScan('reels_search');
+    const report = (await scoutService.status()).health.find((h) => h.kind === 'reels_search')!;
+    expect(report.state).toBe('failing');
+  });
+
+  it('sends input overrides to the actor', async () => {
+    env.scoutInputOverrides = { ...env.scoutInputOverrides, trending_reels: { countryCode: '{country}', country: null, resultsLimit: '{maxItems}' } };
+    await scoutService.runScan('trending_reels', { countries: ['GB'] });
+    const start = fake.calls.find((c) => c.url.includes('/acts/'))!;
+    expect(start.body).toEqual({ maxItems: 150, countryCode: 'GB', resultsLimit: 150 });
+    const status = await scoutService.status();
+    expect(status.health.find((h) => h.kind === 'trending_reels')!.inputOverride).toBe('SCOUT_INPUT_TRENDING_REELS');
+  });
+});

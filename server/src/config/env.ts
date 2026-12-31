@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { z } from 'zod';
+import { parseOverride } from '../trends/scout/inputOverrides.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(__dirname, '../..');
@@ -111,6 +112,10 @@ const schema = z.object({
   SCOUT_RUN_TIMEOUT_SEC: z.coerce.number().int().min(30).max(3600).default(600),
   /** Most viral travel Reels sent to the AI per format-suggestion pass. */
   SCOUT_CLUSTER_MAX_REELS: z.coerce.number().int().min(3).max(100).default(40),
+  /** JSON merged over each actor's built-in input (fix a renamed input field without a deploy). */
+  SCOUT_INPUT_TRENDING_AUDIO: z.string().default(''),
+  SCOUT_INPUT_TRENDING_REELS: z.string().default(''),
+  SCOUT_INPUT_REELS_SEARCH: z.string().default(''),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -134,6 +139,19 @@ if (raw.NODE_ENV === 'production') {
 
 function csv(v: string): string[] {
   return [...new Set(v.split(',').map((x) => x.trim()).filter(Boolean))];
+}
+
+function scoutInputOverrides() {
+  try {
+    return {
+      trending_audio: parseOverride('SCOUT_INPUT_TRENDING_AUDIO', raw.SCOUT_INPUT_TRENDING_AUDIO),
+      trending_reels: parseOverride('SCOUT_INPUT_TRENDING_REELS', raw.SCOUT_INPUT_TRENDING_REELS),
+      reels_search: parseOverride('SCOUT_INPUT_REELS_SEARCH', raw.SCOUT_INPUT_REELS_SEARCH),
+    };
+  } catch (err) {
+    console.error(`Invalid trend scout configuration: ${(err as Error).message}`);
+    process.exit(1);
+  }
 }
 
 const sessionSecret = raw.SESSION_SECRET || 'triptale-dev-only-session-secret';
@@ -164,6 +182,7 @@ export const env = {
   instagramConfigured: Boolean(raw.INSTAGRAM_GRAPH_ACCESS_TOKEN && raw.INSTAGRAM_BUSINESS_ACCOUNT_ID),
   scoutCountries: csv(raw.SCOUT_COUNTRIES).map((c) => c.toUpperCase()),
   scoutKeywords: csv(raw.SCOUT_KEYWORDS),
+  scoutInputOverrides: scoutInputOverrides(),
   strategistModel: raw.GEMINI_STRATEGIST_MODEL || raw.GEMINI_MODEL,
   googleRedirectUri: `${raw.PUBLIC_API_URL}/api/auth/google/callback`,
   adminEmails: new Set(raw.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)),

@@ -5,7 +5,8 @@ import { actorPath, createApifyClient } from '../../src/trends/scout/apifyClient
 import { num, shortcodeOf } from '../../src/trends/scout/normalizers/common.js';
 import { normalizeReels } from '../../src/trends/scout/normalizers/reels.js';
 import { normalizeTrendingAudio } from '../../src/trends/scout/normalizers/trendingAudio.js';
-import { audioGrowth, budgetDecision, compareRisingAudio, isTravel, relativeVelocities, velocity, viralRatio } from '../../src/trends/scout/scoring.js';
+import { actorHealth, audioGrowth, budgetDecision, compareRisingAudio, isTravel, relativeVelocities, velocity, viralRatio } from '../../src/trends/scout/scoring.js';
+import { applyOverride, parseOverride } from '../../src/trends/scout/inputOverrides.js';
 import { createFakeApify, FAKE_APIFY_BASE } from '../helpers/fakeApify.js';
 
 // SYNTHETIC fixtures written by hand (see tests/fixtures/scout/README.md); replace with real items in phase S0
@@ -232,5 +233,53 @@ describe('scout Reel scoring', () => {
     expect(isTravel({ hashtags: ['Wanderlust'], caption: null, context: ctx('trending') })).toBe(true);
     expect(isTravel({ hashtags: [], caption: '3 hidden gems in Lisbon', context: ctx('trending') })).toBe(true);
     expect(isTravel({ hashtags: ['gym', 'fitness'], caption: 'leg day routine', context: ctx('trending') })).toBe(false);
+  });
+});
+
+describe('scout actor health', () => {
+  const ok = (total: number, valid: number) => ({ status: 'succeeded' as const, itemsTotal: total, itemsValid: valid, error: null });
+  const failed = (error = 'Apify returned 500') => ({ status: 'failed' as const, itemsTotal: 0, itemsValid: 0, error });
+
+  it('is unknown without finished runs', () => {
+    expect(actorHealth([])).toEqual({ state: 'unknown', validRate: null, message: null });
+    expect(actorHealth([{ status: 'skipped_budget', itemsTotal: 0, itemsValid: 0, error: 'budget' }]).state).toBe('unknown');
+  });
+
+  it('is ok when most items are usable, even after one failure', () => {
+    expect(actorHealth([failed(), ok(100, 90), ok(100, 95)])).toMatchObject({ state: 'ok', validRate: 0.93 });
+  });
+
+  it('flags a probably-broken output format below 50% usable items', () => {
+    const h = actorHealth([ok(100, 10), ok(100, 30), ok(100, 40), ok(100, 100)]);
+    expect(h).toMatchObject({ state: 'degraded', validRate: 0.27 });
+    expect(h.message).toMatch(/27% of recent items were usable/);
+  });
+
+  it('flags two failures in a row and two empty runs in a row', () => {
+    expect(actorHealth([failed('Actor not found'), failed(), ok(100, 100)])).toMatchObject({ state: 'failing', message: expect.stringMatching(/Actor not found/) });
+    expect(actorHealth([ok(0, 0), ok(0, 0), ok(50, 50)])).toMatchObject({ state: 'degraded', message: expect.stringMatching(/no items/) });
+  });
+});
+
+describe('scout actor input overrides', () => {
+  it('fills placeholders, overrides and removes keys', () => {
+    const o = parseOverride('X', '{"countryCode":"{country}","country":null,"limit":"{maxItems}","queries":["{keyword}"]}');
+    expect(applyOverride({ country: 'US', maxItems: 50, keep: true }, o, { country: 'US', keyword: 'bali' }, 50)).toEqual({
+      keep: true,
+      maxItems: 50,
+      countryCode: 'US',
+      limit: 50,
+      queries: ['bali'],
+    });
+    expect(applyOverride({ a: 1 }, null, {}, 5)).toEqual({ a: 1 });
+    expect(parseOverride('X', '  ')).toBeNull();
+  });
+
+  it('refuses bad JSON and anything that looks like a login', () => {
+    expect(() => parseOverride('X', 'nope')).toThrow(/must be a JSON object/);
+    expect(() => parseOverride('X', '[1]')).toThrow(/must be a JSON object/);
+    expect(() => parseOverride('SCOUT_INPUT_TRENDING_REELS', '{"sessionCookie":"abc"}')).toThrow(/login\/cookie-like keys \(sessionCookie\)/);
+    expect(() => parseOverride('X', '{"proxy":{"igLogin":{"password":"x"}}}')).toThrow(/proxy\.igLogin, proxy\.igLogin\.password/);
+    expect(parseOverride('X', '{"proxy":{"useApifyProxy":true}}')).toEqual({ proxy: { useApifyProxy: true } });
   });
 });

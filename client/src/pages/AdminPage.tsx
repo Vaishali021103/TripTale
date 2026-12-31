@@ -609,6 +609,29 @@ function ScoutTab() {
         </div>
       )}
       {error && <ErrorNote message={error} />}
+      {st?.health
+        .filter((h) => h.state === 'degraded' || h.state === 'failing')
+        .map((h) => (
+          <div key={h.kind} className="flex gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <p>
+              <b>
+                {SCOUT_KIND_LABEL[h.kind]} actor {h.state === 'failing' ? 'is failing' : 'looks broken'}
+              </b>{' '}
+              (<code>{h.actorId}</code>). {h.message} Other scans are not affected. To swap it, set <code>SCOUT_ACTOR_{h.kind.toUpperCase()}</code>
+              {h.inputOverride ? (
+                <>
+                  ; its input is currently adjusted by <code>{h.inputOverride}</code>
+                </>
+              ) : (
+                <>
+                  , or adjust its input with <code>SCOUT_INPUT_{h.kind.toUpperCase()}</code>
+                </>
+              )}
+              .
+            </p>
+          </div>
+        ))}
 
       {st && (
         <Card>
@@ -878,6 +901,7 @@ export function AdminPage() {
           <Pill tone={o.trends.suggested ? 'amber' : 'stone'}>{o.trends.suggested} suggestions</Pill>
           <Pill tone={o.radar.newOutliers ? 'lavender' : 'stone'}>{o.radar.newOutliers} radar outliers</Pill>
           {(o.scout.configured || o.scout.newViral > 0 || o.scout.drafts > 0) && <Pill tone={o.scout.drafts ? 'lavender' : 'stone'}>{o.scout.drafts} scout drafts</Pill>}
+          {o.scout.alerts > 0 && <Pill tone="red">{o.scout.alerts} scout actor alert{o.scout.alerts === 1 ? '' : 's'}</Pill>}
         </div>
       )}
       <div className="mb-6 flex gap-1 rounded-full border border-stone-200 bg-surface p-1 text-sm w-fit">
@@ -885,7 +909,7 @@ export function AdminPage() {
           ['library', 'Library'],
           ['suggestions', `Suggestions${o?.trends.suggested ? ` (${o.trends.suggested})` : ''}`],
           ['radar', `Creator radar${o?.radar.newOutliers ? ` (${o.radar.newOutliers})` : ''}`],
-          ['scout', `Scout${o?.scout.drafts ? ` (${o.scout.drafts})` : ''}`],
+          ['scout', `Scout${o?.scout.alerts ? ' ⚠' : ''}${o?.scout.drafts ? ` (${o.scout.drafts})` : ''}`],
         ] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`rounded-full px-4 py-1.5 ${tab === k ? 'bg-charcoal text-canvas' : 'text-muted'}`}>
             {l}

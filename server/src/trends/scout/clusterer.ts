@@ -219,10 +219,12 @@ export async function listSuggestions(): Promise<Array<{ trend: Trend; reels: Sc
 }
 
 export async function scoutCounts() {
+  const { actorHealthReport } = await import('./scoutService.js');
+  const alerts = (await actorHealthReport()).filter((h) => h.state === 'degraded' || h.state === 'failing').length;
   const row = await query<{ newViral: number; drafts: number }>(
     `SELECT (SELECT count(*)::int FROM scout_reels WHERE status = 'new' AND is_travel AND viral_ratio >= $1) AS "newViral",
             (SELECT count(*)::int FROM trends WHERE source_provider = $2 AND status = 'draft') AS drafts`,
     [env.SCOUT_VIRAL_RATIO, SCOUT_SOURCE]
   );
-  return row[0];
+  return { ...row[0], alerts };
 }
