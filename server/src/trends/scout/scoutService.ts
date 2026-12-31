@@ -3,6 +3,7 @@ import { mapRows } from '../../db/mappers.js';
 import { query, queryOne, withTransaction } from '../../db/pool.js';
 import { childLogger } from '../../lib/logger.js';
 import { ACTORS, type ActorSpec } from './actors.js';
+import { suggestFormats, type SuggestResult } from './clusterer.js';
 import { defaultApifyClient, type ApifyRun } from './apifyClient.js';
 import { CountrySchema } from './normalizers/common.js';
 import { audioGrowth, budgetDecision, compareRisingAudio, isTravel, relativeVelocities, round4, velocity, viralRatio, type BudgetDecision } from './scoring.js';
@@ -298,11 +299,19 @@ export const scoutService = {
   },
 
   /** The weekly job: every scan kind with the default countries and keywords, then the retention sweep. */
-  async runWeekly(): Promise<{ scans: ScanSummary[]; swept?: Awaited<ReturnType<typeof sweepScoutData>> }> {
+  async runWeekly(): Promise<{ scans: ScanSummary[]; suggestions?: Omit<SuggestResult, 'drafts'> & { drafts: number }; swept?: Awaited<ReturnType<typeof sweepScoutData>> }> {
     if (!scoutConfigured()) return { scans: [] };
     const scans: ScanSummary[] = [];
     for (const kind of SCAN_KINDS) scans.push(await this.runScan(kind));
-    return { scans, swept: await sweepScoutData() };
+    let suggestions: (Omit<SuggestResult, 'drafts'> & { drafts: number }) | undefined;
+    try {
+      const s = await suggestFormats({ userId: null });
+      suggestions = { ...s, drafts: s.drafts.length };
+    } catch (err) {
+      // An AI failure must not lose the week's scans; the admin can retry from the Scout tab
+      log.warn({ err: (err as Error).message }, 'Scout format suggestions failed');
+    }
+    return { scans, suggestions, swept: await sweepScoutData() };
   },
 
   sweep: () => sweepScoutData(),

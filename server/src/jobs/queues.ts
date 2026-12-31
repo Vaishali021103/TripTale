@@ -85,13 +85,18 @@ export const enqueue = {
     getQueues().maintenance.add('scout-scan', job, { jobId: `scout-${job.kind}-${new Date().toISOString().slice(0, 10)}` }),
 };
 
+/** Mondays 06:00 UTC. */
+export const SCOUT_WEEKLY_CRON = '0 6 * * 1';
+
 /** Hourly maintenance (preview retention). A job scheduler runs it once per interval across all workers. */
 export async function scheduleMaintenance() {
   await getQueues().maintenance.upsertJobScheduler('retention-sweep', { every: 60 * 60_000 }, { name: 'retention-sweep' });
   // Daily creator-radar scan (a no-op until Meta credentials are configured)
   await getQueues().maintenance.upsertJobScheduler('radar-scan', { every: 24 * 60 * 60_000 }, { name: 'radar-scan' });
-  // Weekly trend scout (a no-op unless SCOUT_ENABLED and APIFY_TOKEN are set; budget-guarded per run)
-  await getQueues().maintenance.upsertJobScheduler('scout-weekly', { every: 7 * 24 * 60 * 60_000 }, { name: 'scout-weekly' });
+  // Weekly trend scout (a no-op unless SCOUT_ENABLED and APIFY_TOKEN are set; budget-guarded per run).
+  // A fixed cron time, not `every`: an `every` scheduler fires as soon as it is created, so enabling the
+  // scout and restarting would spend on a full scan at once.
+  await getQueues().maintenance.upsertJobScheduler('scout-weekly', { pattern: SCOUT_WEEKLY_CRON, tz: 'UTC' }, { name: 'scout-weekly' });
 }
 
 export async function closeQueues() {

@@ -12,6 +12,10 @@ import type {
   Timeline,
   RadarCreator,
   RadarPost,
+  RisingAudio,
+  ScoutKind,
+  ScoutReel,
+  ScoutStatus,
   Trend,
   TrendFit,
   Trip,
@@ -153,6 +157,7 @@ export const api = {
       get<{
         trends: { active: number; draft: number; suggested: number; archived: number; live_verified: number };
         radar: { configured: boolean; outlierRatio: number; creators: number; active: number; newOutliers: number };
+        scout: { configured: boolean; newViral: number; drafts: number };
         liveSources: Array<{ id: string; label: string; available: boolean }>;
         verifiedDays: number;
       }>('/admin/overview'),
@@ -169,6 +174,16 @@ export const api = {
     queue: (status = 'new') => get<{ posts: RadarPost[] }>('/admin/radar/queue', { status }).then((r) => r.posts),
     setPostStatus: (id: string, status: 'new' | 'reviewed' | 'ignored') => patch<unknown>(`/admin/radar/posts/${id}`, { status }),
     trendFromPost: (id: string) => post<{ trend: Trend }>(`/admin/radar/posts/${id}/trend`).then((r) => r.trend),
+    scout: {
+      status: () => get<ScoutStatus>('/admin/scout'),
+      run: (kind: ScoutKind) => post<{ queued: boolean; jobId: string }>('/admin/scout/run', { kind }),
+      reels: (q?: Query) => get<{ reels: ScoutReel[]; viralRatio: number }>('/admin/scout/reels', q).then((r) => r.reels),
+      setReelStatus: (id: string, status: 'new' | 'reviewed' | 'ignored') => patch<unknown>(`/admin/scout/reels/${id}`, { status }),
+      trendFromReel: (id: string) => post<{ trend: Trend }>(`/admin/scout/reels/${id}/trend`).then((r) => r.trend),
+      audio: (country?: string) => get<{ audio: RisingAudio[] }>('/admin/scout/audio', { country, limit: 30 }).then((r) => r.audio),
+      suggestions: () => get<{ suggestions: Array<{ trend: Trend; reels: ScoutReel[] }> }>('/admin/scout/suggestions').then((r) => r.suggestions),
+      suggest: () => post<{ drafts: Trend[]; considered: number; dropped: number; isMock: boolean }>('/admin/scout/suggest'),
+    },
   },
 
   settings: () =>

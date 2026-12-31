@@ -399,6 +399,77 @@ export interface RadarPost {
   trendId: string | null;
 }
 
+export type ScoutKind = 'trending_audio' | 'trending_reels' | 'reels_search';
+
+export interface ScoutRun {
+  id: string;
+  kind: ScoutKind;
+  actorId: string;
+  input: Record<string, unknown>;
+  status: 'running' | 'succeeded' | 'failed' | 'skipped_budget';
+  itemsTotal: number;
+  itemsValid: number;
+  costUsd: number;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+}
+
+export interface ScoutStatus {
+  enabled: boolean;
+  configured: boolean;
+  missing: string[];
+  budget: { monthlyUsd: number; maxPerRunUsd: number; usedThisMonthUsd: number; remainingUsd: number };
+  countries: string[];
+  keywords: string[];
+  viralRatio: number;
+  retentionDays: number;
+  actors: Record<ScoutKind, string>;
+  scanKinds: ScoutKind[];
+  lastRuns: ScoutRun[];
+}
+
+export interface ScoutReel {
+  id: string;
+  shortcode: string;
+  permalink: string;
+  caption: string | null;
+  hashtags: string[];
+  creatorUsername: string | null;
+  creatorFollowers: number | null;
+  plays: number | null;
+  likes: number | null;
+  durationSec: number | null;
+  postedAt: string | null;
+  audioTitle: string | null;
+  audioArtist: string | null;
+  audioTrending: boolean | null;
+  source: 'trending' | 'search' | 'audio_example';
+  country: string | null;
+  keyword: string | null;
+  viralRatio: number | null;
+  velocityRel: number | null;
+  isTravel: boolean;
+  isViral: boolean;
+  status: 'new' | 'reviewed' | 'converted' | 'ignored';
+  trendId: string | null;
+}
+
+export interface RisingAudio {
+  audioId: string;
+  title: string;
+  artist: string | null;
+  country: string;
+  reelCount: number | null;
+  previousReelCount: number | null;
+  growth: number | null;
+  growthPct: number | null;
+  isNew: boolean;
+  trendingFlag: boolean | null;
+  exampleUrls: string[];
+  observedAt: string;
+}
+
 export interface Health {
   status: string;
   database: boolean;

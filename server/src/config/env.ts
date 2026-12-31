@@ -109,6 +109,8 @@ const schema = z.object({
   SCOUT_RETENTION_DAYS: z.coerce.number().int().min(1).default(60),
   /** Give up on (and abort) an Apify run after this long. */
   SCOUT_RUN_TIMEOUT_SEC: z.coerce.number().int().min(30).max(3600).default(600),
+  /** Most viral travel Reels sent to the AI per format-suggestion pass. */
+  SCOUT_CLUSTER_MAX_REELS: z.coerce.number().int().min(3).max(100).default(40),
 });
 
 const parsed = schema.safeParse(process.env);

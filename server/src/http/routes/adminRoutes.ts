@@ -6,6 +6,7 @@ import { trendsRepo } from '../../db/repos/trends.js';
 import { tripsRepo } from '../../db/repos/trips.js';
 import { enqueue } from '../../jobs/queues.js';
 import { radarService } from '../../trends/radar/radarService.js';
+import { createTrendFromReel, listSuggestions, scoutCounts, suggestFormats } from '../../trends/scout/clusterer.js';
 import { REEL_STATUSES, SCAN_KINDS, scoutService } from '../../trends/scout/scoutService.js';
 import { IG_FORMATS, TrendRequirementsSchema } from '../../trends/requirements.js';
 import { liveSourceStatus, refreshLiveTrends, withFreshness } from '../../trends/trendService.js';
@@ -58,6 +59,7 @@ adminRouter.get(
     res.json({
       trends: await trendsRepo.counts(),
       radar: { configured: radarService.configured(), outlierRatio: env.RADAR_OUTLIER_RATIO, ...(await radarService.counts()) },
+      scout: { configured: scoutService.configured(), ...(await scoutCounts()) },
       liveSources: liveSourceStatus(),
       verifiedDays: env.TREND_VERIFIED_DAYS,
     });
@@ -284,5 +286,30 @@ adminRouter.patch(
     const { status } = z.object({ status: z.enum(['new', 'reviewed', 'ignored']) }).parse(req.body);
     if (!(await scoutService.setReelStatus(idParam(req, 'reelId'), status))) throw new AppError('Scouted Reel not found or already turned into a trend', 404, 'NOT_FOUND');
     res.json({ ok: true });
+  })
+);
+
+/** Draft formats suggested from scouted Reels, with the Reels behind each (admin-only view). */
+adminRouter.get(
+  '/scout/suggestions',
+  handler(async (_req, res) => {
+    const list = await listSuggestions();
+    res.json({ suggestions: list.map((s) => ({ trend: withFreshness(s.trend), reels: s.reels })) });
+  })
+);
+
+/** Runs the AI grouping now on Reels already collected (no Apify spend; uses the admin's AI budget). */
+adminRouter.post(
+  '/scout/suggest',
+  handler(async (req, res) => {
+    const r = await suggestFormats({ userId: userId(req) });
+    res.json({ ...r, drafts: r.drafts.map(withFreshness) });
+  })
+);
+
+adminRouter.post(
+  '/scout/reels/:reelId/trend',
+  handler(async (req, res) => {
+    res.status(201).json({ trend: withFreshness(await createTrendFromReel(idParam(req, 'reelId'), userId(req))) });
   })
 );

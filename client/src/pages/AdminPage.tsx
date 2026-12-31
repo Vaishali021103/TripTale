@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { Archive, CheckCircle2, ExternalLink, Plus, Radar, RefreshCw, Send, ShieldCheck, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Archive, CheckCircle2, ExternalLink, Music, Plus, Radar, RefreshCw, Send, ShieldCheck, Sparkles, Telescope, Trash2, X } from 'lucide-react';
 import { useAuth } from '../components/Auth';
-import { Button, Card, EmptyState, ErrorNote, Field, PageHeader, Pill, Spinner, TrendKindBadge, inputClass } from '../components/ui';
+import { Button, Card, EmptyState, ErrorNote, Field, PageHeader, Pill, ProgressBar, Spinner, TrendKindBadge, inputClass } from '../components/ui';
 import { api } from '../lib/api';
 import { label, timeAgo } from '../lib/format';
 import { useLoad } from '../lib/hooks';
-import { NEED_KEYS, type NeedKey, type RadarPost, type Trend, type TrendRequirements } from '../lib/types';
+import { NEED_KEYS, type NeedKey, type RadarPost, type ScoutKind, type ScoutReel, type Trend, type TrendRequirements } from '../lib/types';
 
 const NEED_LABELS: Record<NeedKey, string> = {
   opener: 'Scroll-stopping opener',
@@ -540,9 +540,329 @@ function RadarTab() {
   );
 }
 
+
+const SCOUT_KIND_LABEL: Record<ScoutKind, string> = {
+  trending_audio: 'Trending audio',
+  trending_reels: 'Trending Reels',
+  reels_search: 'Keyword search',
+};
+
+const compact = (n: number | null | undefined) =>
+  n === null || n === undefined ? '–' : new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+const usd = (n: number) => `$${n.toFixed(2)}`;
+
+function ScoutReelLine({ r }: { r: ScoutReel }) {
+  return (
+    <p className="text-xs text-muted">
+      {r.creatorUsername ? `@${r.creatorUsername}` : 'unknown creator'} · {compact(r.plays)} plays · {r.viralRatio !== null ? `${r.viralRatio}× followers` : 'ratio n/a'}
+      {r.postedAt && ` · ${timeAgo(r.postedAt)}`}
+      {r.country && ` · ${r.country}`}
+      {r.keyword && ` · “${r.keyword}”`}
+    </p>
+  );
+}
+
+function ScoutTab() {
+  const status = useLoad(() => api.admin.scout.status(), []);
+  const suggestions = useLoad(() => api.admin.scout.suggestions(), []);
+  const reels = useLoad(() => api.admin.scout.reels({ status: 'new', travel: true, limit: 60 }), []);
+  const [country, setCountry] = useState('');
+  const audio = useLoad(() => api.admin.scout.audio(country || undefined), [country]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Trend | null>(null);
+
+  async function act(key: string, fn: () => Promise<unknown>) {
+    setBusy(key);
+    setError(null);
+    try {
+      await fn();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const st = status.data;
+  if (status.loading && !st) return <Spinner label="Loading the scout" />;
+  if (status.error) return <ErrorNote message={status.error} onRetry={() => status.reload()} />;
+  // Warn only about kinds whose latest run went wrong; an older failure that was followed by a success is history
+  const latestByKind = new Map<ScoutKind, NonNullable<typeof st>['lastRuns'][number]>();
+  for (const r of st?.lastRuns ?? []) if (!latestByKind.has(r.kind)) latestByKind.set(r.kind, r);
+  const problems = [...latestByKind.values()].filter((r) => r.status === 'failed' || r.status === 'skipped_budget');
+
+  return (
+    <div className="space-y-6">
+      <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          <b>Admin-only, third-party data.</b> The scout reads public Instagram data collected by Apify actors, which is against Instagram’s terms.
+          Nothing here is shown to users: they only see trends you rewrite in your own words and publish. Scouted Reels are deleted after {st?.retentionDays ?? 60} days.
+        </p>
+      </div>
+      {st && !st.configured && (
+        <div className="rounded-2xl border border-stone-200 bg-surface p-4 text-sm">
+          <b>The scout is off.</b> Set {st.missing.map((m, i) => <span key={m}>{i > 0 && ' and '}<code>{m === 'SCOUT_ENABLED' ? 'SCOUT_ENABLED=true' : m}</code></span>)} to run scans. Data
+          collected earlier stays browsable until it expires.
+        </div>
+      )}
+      {error && <ErrorNote message={error} />}
+
+      {st && (
+        <Card>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-[14rem] flex-1">
+              <div className="flex items-baseline justify-between text-sm">
+                <span className="whitespace-nowrap font-semibold">Budget this month</span>
+                <span className="ml-3 text-right text-muted">
+                  {usd(st.budget.usedThisMonthUsd)} of {usd(st.budget.monthlyUsd)} · max {usd(st.budget.maxPerRunUsd)} per run
+                </span>
+              </div>
+              <div className="mt-2">
+                <ProgressBar value={st.budget.usedThisMonthUsd} max={st.budget.monthlyUsd} tone={st.budget.remainingUsd < st.budget.maxPerRunUsd ? 'peach' : 'lavender'} />
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                Weekly scan · countries {st.countries.join(', ') || '–'} · keywords {st.keywords.length ? st.keywords.map((k) => `“${k}”`).join(', ') : '–'} · viral at {st.viralRatio}× followers
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {st.scanKinds.map((k) => (
+                <Button
+                  key={k}
+                  variant="secondary"
+                  icon={<Telescope className="h-4 w-4" />}
+                  disabled={!st.configured}
+                  loading={busy === `run-${k}`}
+                  title={`Actor: ${st.actors[k]}`}
+                  onClick={() =>
+                    act(`run-${k}`, async () => {
+                      await api.admin.scout.run(k);
+                      setMsg(`${SCOUT_KIND_LABEL[k]} scan queued. Runs take a few minutes; refresh to see results. One run per kind per day.`);
+                    })
+                  }
+                >
+                  {SCOUT_KIND_LABEL[k]}
+                </Button>
+              ))}
+              <Button variant="ghost" icon={<RefreshCw className="h-4 w-4" />} onClick={() => Promise.all([status.reload(true), reels.reload(true), audio.reload(true), suggestions.reload(true)])}>
+                Refresh
+              </Button>
+            </div>
+          </div>
+          {msg && <p className="mt-3 text-sm text-muted">{msg}</p>}
+          {problems.map((r) => (
+            <p key={r.id} className="mt-3 text-xs text-red-700">
+              Latest {SCOUT_KIND_LABEL[r.kind].toLowerCase()} run {r.status === 'skipped_budget' ? 'was skipped' : 'failed'} ({timeAgo(r.startedAt)}): {r.error}
+            </p>
+          ))}
+          {st.lastRuns.length > 0 && (
+            <details className="mt-3 text-xs">
+              <summary className="cursor-pointer text-muted">Recent runs</summary>
+              <div className="mt-2 divide-y divide-stone-100">
+                {st.lastRuns.map((r) => (
+                  <div key={r.id} className="flex flex-wrap gap-2 py-1.5">
+                    <span className="font-medium">{SCOUT_KIND_LABEL[r.kind]}</span>
+                    <span className="text-muted">{String(r.input.country ?? r.input.query ?? '')}</span>
+                    <Pill tone={r.status === 'succeeded' ? 'green' : r.status === 'running' ? 'lavender' : r.status === 'skipped_budget' ? 'amber' : 'red'}>{label(r.status)}</Pill>
+                    <span className="text-muted">
+                      {r.itemsValid}/{r.itemsTotal} usable · {usd(r.costUsd)} · {timeAgo(r.startedAt)}
+                    </span>
+                    {r.itemsTotal > 0 && r.itemsValid / r.itemsTotal < 0.5 && <Pill tone="red" title="The actor's output format may have changed">mostly unusable</Pill>}
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+        </Card>
+      )}
+
+      <section>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">Suggested formats</h2>
+          <Button
+            variant="secondary"
+            icon={<Sparkles className="h-4 w-4" />}
+            loading={busy === 'suggest'}
+            onClick={() =>
+              act('suggest', async () => {
+                const r = await api.admin.scout.suggest();
+                setMsg(
+                  r.drafts.length
+                    ? `${r.drafts.length} new draft format(s) from ${r.considered} viral travel Reels${r.isMock ? ' (mock grouping: no AI was used)' : ''}.`
+                    : `No new formats: ${r.considered} viral travel Reel(s) to work with${r.dropped ? `, ${r.dropped} proposal(s) lacked support` : ''}.`
+                );
+                await Promise.all([suggestions.reload(true), reels.reload(true)]);
+              })
+            }
+          >
+            Suggest formats now
+          </Button>
+        </div>
+        <p className="mb-4 text-sm text-muted">AI groups this fortnight’s viral travel Reels into repeatable formats. Each is a draft: rewrite it, check the requirements, then verify to publish.</p>
+        {suggestions.data?.length === 0 && <EmptyState icon={<Sparkles className="h-6 w-6" />} title="No suggested formats" body="They appear after the weekly scan, or when you click “Suggest formats now”." />}
+        <div className="grid gap-4 lg:grid-cols-2">
+          {suggestions.data?.map(({ trend, reels: support }) => {
+            const ev = trend.evidence as { confidence?: number; isMock?: boolean; medianViralRatio?: number | null };
+            return (
+              <Card key={trend.id} className="flex flex-col p-5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Pill>{trend.format}</Pill>
+                  <Pill>{label(trend.category)}</Pill>
+                  {ev.isMock && <Pill tone="amber">mock</Pill>}
+                  {typeof ev.confidence === 'number' && <Pill tone={ev.confidence >= 0.6 ? 'green' : 'stone'}>{Math.round(ev.confidence * 100)}% confidence</Pill>}
+                  {ev.medianViralRatio && <Pill tone="lavender">median {ev.medianViralRatio}×</Pill>}
+                </div>
+                <h3 className="mt-3 font-semibold">{trend.title}</h3>
+                <p className="mt-1 text-sm text-muted">{trend.description}</p>
+                {trend.structure && <p className="mt-1 text-xs text-muted">Structure: {trend.structure}</p>}
+                {trend.audio?.title && (
+                  <p className="mt-1 flex items-center gap-1 text-xs">
+                    <Music className="h-3.5 w-3.5 text-lavender-600" /> {trend.audio.title}
+                    {trend.audio.artist && ` · ${trend.audio.artist}`} ({trend.audio.kind === 'trending_sound' ? 'flagged trending' : 'vibe'})
+                  </p>
+                )}
+                <details className="mt-3 text-xs">
+                  <summary className="cursor-pointer text-muted">{support.length} supporting Reels</summary>
+                  <ul className="mt-2 space-y-2">
+                    {support.map((r) => (
+                      <li key={r.id}>
+                        <a href={r.permalink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-lavender-600">
+                          {r.shortcode} <ExternalLink className="h-3 w-3" />
+                        </a>
+                        <ScoutReelLine r={r} />
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+                <div className="mt-auto pt-4">
+                  <Button className="w-full" onClick={() => setEditing(trend)}>
+                    Review and edit
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      </section>
+
+      <section>
+        <h2 className="mb-1 text-lg font-semibold">Viral travel Reels</h2>
+        <p className="mb-4 text-sm text-muted">Viral ones first, then by speed against the rest of their scan. Turn one into a draft trend, or dismiss it.</p>
+        {reels.data?.length === 0 && <EmptyState icon={<Telescope className="h-6 w-6" />} title="Nothing to review" body="Travel Reels appear here after a trending-Reels or keyword scan." />}
+        <div className="divide-y divide-stone-100 rounded-3xl border border-stone-200/80 bg-surface">
+          {reels.data?.map((r) => (
+            <div key={r.id} className="flex flex-wrap items-start gap-3 p-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {r.isViral && <Pill tone="green">{r.viralRatio}× followers</Pill>}
+                  {r.velocityRel !== null && r.velocityRel >= 2 && <Pill tone="lavender">{r.velocityRel}× run speed</Pill>}
+                  {r.source === 'search' && <Pill>search</Pill>}
+                  {r.audioTitle && (
+                    <Pill tone={r.audioTrending ? 'peach' : 'stone'} title={r.audioArtist ?? undefined}>
+                      ♪ {r.audioTitle}
+                    </Pill>
+                  )}
+                </div>
+                <p className="mt-1.5 line-clamp-2 text-sm">{r.caption ?? '(no caption)'}</p>
+                <ScoutReelLine r={r} />
+                <a href={r.permalink} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs text-lavender-600">
+                  Watch on Instagram <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+              <div className="flex gap-2">
+                <Button
+                  loading={busy === `t-${r.id}`}
+                  onClick={() =>
+                    act(`t-${r.id}`, async () => {
+                      setEditing(await api.admin.scout.trendFromReel(r.id));
+                      await reels.reload(true);
+                    })
+                  }
+                >
+                  Create trend
+                </Button>
+                <Button variant="ghost" onClick={() => act(`i-${r.id}`, () => api.admin.scout.setReelStatus(r.id, 'ignored').then(() => reels.reload(true)))}>
+                  Dismiss
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">Rising audio</h2>
+          <div className="w-44">
+          <select className={inputClass} value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Country">
+            <option value="">All countries</option>
+            {st?.countries.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          </div>
+        </div>
+        <p className="mb-4 text-sm text-muted">Growth in Reels using each sound since the previous scan. Sounds seen once are ranked by Instagram’s trending flag.</p>
+        {audio.data?.length === 0 && <EmptyState icon={<Music className="h-6 w-6" />} title="No audio yet" body="Sounds appear after a trending-audio scan." />}
+        {!!audio.data?.length && (
+          <div className="overflow-x-auto rounded-3xl border border-stone-200/80 bg-surface">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-muted">
+                <tr>
+                  <th className="px-4 py-2">Sound</th>
+                  <th className="px-4 py-2">Country</th>
+                  <th className="px-4 py-2 text-right">Reels</th>
+                  <th className="px-4 py-2 text-right">Growth</th>
+                  <th className="px-4 py-2">Examples</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {audio.data.map((a) => (
+                  <tr key={`${a.audioId}-${a.country}`}>
+                    <td className="px-4 py-2">
+                      <span className="font-medium">{a.title}</span>
+                      {a.artist && <span className="text-muted"> · {a.artist}</span>}
+                      {a.trendingFlag && <Pill tone="peach">trending</Pill>}
+                    </td>
+                    <td className="px-4 py-2">{a.country}</td>
+                    <td className="px-4 py-2 text-right">{compact(a.reelCount)}</td>
+                    <td className="px-4 py-2 text-right">
+                      {a.isNew ? <span className="text-muted">new</span> : a.growth === null ? '–' : `${a.growth >= 0 ? '+' : ''}${compact(a.growth)}${a.growthPct !== null ? ` (${a.growthPct}%)` : ''}`}
+                    </td>
+                    <td className="px-4 py-2">
+                      {a.exampleUrls.slice(0, 3).map((u, i) => (
+                        <a key={u} href={u} target="_blank" rel="noreferrer" className="mr-2 text-xs text-lavender-600">
+                          #{i + 1}
+                        </a>
+                      ))}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      {editing && (
+        <TrendEditor
+          trend={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            void suggestions.reload(true);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export function AdminPage() {
   const { me } = useAuth();
-  const [tab, setTab] = useState<'library' | 'suggestions' | 'radar'>('library');
+  const [tab, setTab] = useState<'library' | 'suggestions' | 'radar' | 'scout'>('library');
   const overview = useLoad(() => api.admin.overview(), [tab]);
   if (me?.user?.role !== 'admin') return <Navigate to="/dashboard" replace />;
   const o = overview.data;
@@ -557,6 +877,7 @@ export function AdminPage() {
           <Pill>{o.trends.draft} drafts</Pill>
           <Pill tone={o.trends.suggested ? 'amber' : 'stone'}>{o.trends.suggested} suggestions</Pill>
           <Pill tone={o.radar.newOutliers ? 'lavender' : 'stone'}>{o.radar.newOutliers} radar outliers</Pill>
+          {(o.scout.configured || o.scout.newViral > 0 || o.scout.drafts > 0) && <Pill tone={o.scout.drafts ? 'lavender' : 'stone'}>{o.scout.drafts} scout drafts</Pill>}
         </div>
       )}
       <div className="mb-6 flex gap-1 rounded-full border border-stone-200 bg-surface p-1 text-sm w-fit">
@@ -564,6 +885,7 @@ export function AdminPage() {
           ['library', 'Library'],
           ['suggestions', `Suggestions${o?.trends.suggested ? ` (${o.trends.suggested})` : ''}`],
           ['radar', `Creator radar${o?.radar.newOutliers ? ` (${o.radar.newOutliers})` : ''}`],
+          ['scout', `Scout${o?.scout.drafts ? ` (${o.scout.drafts})` : ''}`],
         ] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`rounded-full px-4 py-1.5 ${tab === k ? 'bg-charcoal text-canvas' : 'text-muted'}`}>
             {l}
@@ -573,6 +895,7 @@ export function AdminPage() {
       {tab === 'library' && <LibraryTab />}
       {tab === 'suggestions' && <SuggestionsTab />}
       {tab === 'radar' && <RadarTab />}
+      {tab === 'scout' && <ScoutTab />}
     </>
   );
 }

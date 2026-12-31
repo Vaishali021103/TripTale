@@ -9,19 +9,22 @@ import {
   type AIUsage,
   type PhotoInput,
   type RegenerateInput,
+  type ScoutClusterInput,
   type StrategistInput,
   type VideoInput,
 } from '../AIProvider.js';
-import { framesPreamble, photoPrompt, regeneratePrompt, strategistPrompt, videoPrompt } from '../prompts.js';
+import { framesPreamble, photoPrompt, regeneratePrompt, scoutClusterPrompt, strategistPrompt, videoPrompt } from '../prompts.js';
 import {
   PhotoAnalysisSchema,
   RegenerateSchema,
+  ScoutClusterSchema,
   StrategistOutputSchema,
   VideoAnalysisSchema,
   fitToSchema,
   toModelSchema,
   type PhotoAnalysisOutput,
   type RegenerateOutput,
+  type ScoutClusterOutput,
   type StrategistOutput,
   type VideoAnalysisOutput,
 } from '../schemas.js';
@@ -227,5 +230,9 @@ export class GeminiProvider implements AIProvider {
 
   async regenerate(input: RegenerateInput): Promise<AIResult<RegenerateOutput>> {
     return this.structured(RegenerateSchema, [{ text: regeneratePrompt(input) }], { temperature: 0.95 });
+  }
+
+  async clusterScoutReels(input: ScoutClusterInput): Promise<AIResult<ScoutClusterOutput>> {
+    return this.structured(ScoutClusterSchema, [{ text: scoutClusterPrompt(input) }], { model: this.strategistModel, temperature: 0.3 });
   }
 }
