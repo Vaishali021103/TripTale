@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { cn, IconButton } from './ui';
@@ -280,52 +280,118 @@ export function Menu({
 /* ------------------------------------------------------------------ */
 
 type ToastTone = 'success' | 'error' | 'info';
+export interface ToastAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
 interface Toast {
   id: number;
   tone: ToastTone;
   title: string;
   description?: string;
+  action?: ToastAction;
 }
+type ToastInput = Omit<Toast, 'id'>;
 
-const ToastCtx = createContext<(t: Omit<Toast, 'id'>) => void>(() => undefined);
+const ToastCtx = createContext<(t: ToastInput) => void>(() => undefined);
+const TOAST_ICON = {
+  success: <CheckCircle2 className="h-4 w-4 text-emerald-600" />,
+  error: <AlertCircle className="h-4 w-4 text-red-600" />,
+  info: <Info className="h-4 w-4 text-lavender-600" />,
+};
+
+/** One toast. Its timer pauses while it is hovered or holds focus, so an Undo is never snatched away. */
+function ToastItem({ t, onDone }: { t: Toast; onDone: () => void }) {
+  const ms = t.action ? 8000 : t.tone === 'error' ? 7000 : 4500;
+  const left = useRef(ms);
+  const started = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  const [paused, setPaused] = useState(false);
+  const done = useRef(onDone);
+  done.current = onDone;
+
+  useEffect(() => {
+    if (paused) return;
+    started.current = Date.now();
+    timer.current = window.setTimeout(() => done.current(), left.current);
+    return () => {
+      window.clearTimeout(timer.current);
+      left.current = Math.max(1200, left.current - (Date.now() - started.current));
+    };
+  }, [paused]);
+
+  return (
+    <div
+      role={t.tone === 'error' ? 'alert' : 'status'}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setPaused(false)}
+      className="pointer-events-auto flex animate-toast-in items-start gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-pop"
+    >
+      <span className="mt-0.5">{TOAST_ICON[t.tone]}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-charcoal">{t.title}</p>
+        {t.description && <p className="mt-0.5 text-[13px] leading-snug text-muted">{t.description}</p>}
+      </div>
+      {t.action && (
+        <button
+          onClick={async () => {
+            onDone();
+            await t.action!.onClick();
+          }}
+          className="-my-1 h-8 shrink-0 rounded-lg px-2.5 text-[13px] font-semibold text-lavender-700 hover:bg-lavender-50"
+        >
+          {t.action.label}
+        </button>
+      )}
+      <button onClick={onDone} className="-m-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-faint hover:bg-stone-100 hover:text-charcoal" aria-label="Dismiss notification">
+        <X className="h-4 w-4" />
+      </button>
+    </div>
+  );
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const push = useCallback((t: Omit<Toast, 'id'>) => {
+  const push = useCallback((t: ToastInput) => {
     const id = Date.now() + Math.random();
     setToasts((xs) => [...xs.slice(-3), { ...t, id }]);
-    window.setTimeout(() => setToasts((xs) => xs.filter((x) => x.id !== id)), t.tone === 'error' ? 7000 : 4500);
   }, []);
-  const icon = { success: <CheckCircle2 className="h-4 w-4 text-emerald-600" />, error: <AlertCircle className="h-4 w-4 text-red-600" />, info: <Info className="h-4 w-4 text-lavender-600" /> };
   return (
     <ToastCtx.Provider value={push}>
       {children}
-      <div aria-live="polite" aria-atomic="false" className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2">
+      {/* Above the mobile tab bar (and the iOS home indicator); bottom-right on desktop */}
+      <div
+        aria-live="polite"
+        aria-atomic="false"
+        className="pointer-events-none fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-[70] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2 lg:bottom-4"
+      >
         {toasts.map((t) => (
-          <div key={t.id} role={t.tone === 'error' ? 'alert' : 'status'} className="pointer-events-auto flex animate-toast-in items-start gap-3 rounded-xl border border-line bg-surface p-3.5 shadow-pop">
-            <span className="mt-0.5">{icon[t.tone]}</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-charcoal">{t.title}</p>
-              {t.description && <p className="mt-0.5 text-[13px] leading-snug text-muted">{t.description}</p>}
-            </div>
-            <button onClick={() => setToasts((xs) => xs.filter((x) => x.id !== t.id))} className="rounded p-0.5 text-faint hover:text-charcoal" aria-label="Dismiss notification">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+          <ToastItem key={t.id} t={t} onDone={() => setToasts((xs) => xs.filter((x) => x.id !== t.id))} />
         ))}
       </div>
     </ToastCtx.Provider>
   );
 }
 
-/** toast.success('Saved'), toast.error('Could not save', 'details'), toast.info(...) */
+type ToastOpts = { description?: string; action?: ToastAction };
+const opts = (d?: string | ToastOpts): ToastOpts => (typeof d === 'string' ? { description: d } : d ?? {});
+
+/**
+ * toast.success('Saved'), toast.error('Could not save', 'details'), toast.info(...).
+ * Reversible actions pass an undo: toast.success('Idea dismissed', { action: { label: 'Undo', onClick } }).
+ */
 export function useToast() {
   const push = useContext(ToastCtx);
-  return {
-    success: (title: string, description?: string) => push({ tone: 'success', title, description }),
-    error: (title: string, description?: string) => push({ tone: 'error', title, description }),
-    info: (title: string, description?: string) => push({ tone: 'info', title, description }),
-  };
+  return useMemo(
+    () => ({
+      success: (title: string, d?: string | ToastOpts) => push({ tone: 'success', title, ...opts(d) }),
+      error: (title: string, d?: string | ToastOpts) => push({ tone: 'error', title, ...opts(d) }),
+      info: (title: string, d?: string | ToastOpts) => push({ tone: 'info', title, ...opts(d) }),
+    }),
+    [push]
+  );
 }
 
 /** Confirmation dialog hook: `const confirm = useConfirm(); if (await confirm({...})) …` */

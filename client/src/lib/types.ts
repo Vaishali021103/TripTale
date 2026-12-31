@@ -213,6 +213,9 @@ export interface IdeaClip {
   transition: string | null;
   sticker: { type: string; prompt: string; options: string[] } | null;
   crop: { target: '9x16' | '4x5'; score: number; safe: boolean; center: number; axis: 'x' | 'y' | 'none' } | null;
+  /** The AI's original range, set once the user trims the clip */
+  aiStartSec?: number | null;
+  aiEndSec?: number | null;
   warning: string | null;
 }
 
@@ -257,6 +260,8 @@ export interface ContentIdea {
   isFavorite: boolean;
   isMock: boolean;
   history: Array<{ field: string; value: string; replacedAt: string }>;
+  /** Fields that hold the user's own text rather than AI output (older servers omit it) */
+  editedFields?: Array<'hook' | 'caption' | 'pov'>;
   /** Empty object for ideas created before recipes existed */
   recipe: Recipe | Record<string, never>;
   warnings: string[];

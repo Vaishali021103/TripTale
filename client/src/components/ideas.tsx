@@ -4,7 +4,8 @@ import { IDEA_CATEGORY_LABELS, label, range } from '../lib/format';
 import type { ContentIdea } from '../lib/types';
 import { formatLabel } from './instagram';
 import { MediaThumb } from './media';
-import { MockBadge, Pill, ScoreRing, TrendKindBadge } from './ui';
+import { ScoreBand, ScoreReasons } from './score';
+import { MockBadge, Pill, TrendKindBadge } from './ui';
 
 export const STATUS_TONE = { new: 'stone', saved: 'lavender', planned: 'peach', completed: 'green', dismissed: 'stone' } as const;
 
@@ -49,8 +50,8 @@ export function IdeaCard({ idea, compact = false }: { idea: ContentIdea; compact
     >
       <div className="relative">
         <Mosaic idea={idea} />
-        <div className="absolute right-2 top-2 rounded-full bg-surface/95 p-0.5 shadow-xs backdrop-blur">
-          <ScoreRing score={idea.score} size={40} />
+        <div className="absolute right-2 top-2 rounded-full bg-surface shadow-xs">
+          <ScoreBand score={idea.score} />
         </div>
         {idea.isFavorite && (
           <span className="absolute left-2 top-2 flex h-7 w-7 items-center justify-center rounded-full bg-surface/95 shadow-xs" aria-label="Favorite">
@@ -71,6 +72,7 @@ export function IdeaCard({ idea, compact = false }: { idea: ContentIdea; compact
         </div>
         <h3 className="mt-2.5 line-clamp-2 text-[15px] font-semibold leading-snug text-charcoal transition-colors group-hover:text-lavender-700">{idea.title}</h3>
         {!compact && <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-muted">“{idea.hook}”</p>}
+        <ScoreReasons idea={idea} className="mt-2.5" />
         <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-3 text-xs text-muted">
           <TrendKindBadge kind={idea.trendKind} />
           <span className="inline-flex items-center gap-1">

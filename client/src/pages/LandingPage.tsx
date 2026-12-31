@@ -276,6 +276,9 @@ export function LandingPage() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-sm text-muted sm:flex-row sm:px-6">
           <Logo size={26} />
           <p>TripTale finds the moments. You make the content.</p>
+          <Link to="/accessibility" className="font-medium text-muted underline-offset-2 hover:text-charcoal hover:underline">
+            Accessibility
+          </Link>
         </div>
       </footer>
     </div>

@@ -164,7 +164,7 @@ export function DashboardPage() {
           )}
         </section>
 
-        <aside className="space-y-6">
+        <aside aria-label="Next steps" className="space-y-6">
           <Card padding="none">
             <div className="flex items-center justify-between px-5 pb-2 pt-5">
               <h2 className="text-[15px] font-semibold text-charcoal">Your trips</h2>

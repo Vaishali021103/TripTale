@@ -11,6 +11,30 @@
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
     font-feature-settings: 'cv11', 'ss01';
+    /* WCAG 2.4.11: keep focused elements clear of the sticky top bar and the bottom tab bar on phones */
+    scroll-padding-top: 4.5rem;
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+  @media (min-width: 1024px) {
+    html {
+      scroll-padding-top: 1.5rem;
+      scroll-padding-bottom: 1.5rem;
+    }
+  }
+
+  /* On touch screens, small controls get an invisible 44px hit area (WCAG 2.5.8 asks 24px; Apple/Google ask 44-48) */
+  @media (pointer: coarse) {
+    .hit-44 {
+      position: relative;
+    }
+    .hit-44::after {
+      content: '';
+      position: absolute;
+      inset: 50% auto auto 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
   }
 
   /* One consistent, high-visibility focus ring for keyboard users only */

@@ -6,6 +6,7 @@ import type { ContentIdea, IdeaStatus } from '../lib/types';
 import { formatLabel } from './instagram';
 import { MediaThumb } from './media';
 import { Menu } from './overlay';
+import { ScoreBand } from './score';
 import { cn, IconButton, MockBadge, Pill } from './ui';
 
 /**
@@ -45,9 +46,7 @@ function BoardCard({ idea, onMove, dragging, setDragging }: { idea: ContentIdea;
             <span className="truncate text-[11px] text-muted">{IDEA_CATEGORY_LABELS[idea.category] ?? label(idea.category)}</span>
           </div>
           <div className="mt-2 flex items-center gap-2 text-[11px] text-muted">
-            <span className="tabular rounded bg-lavender-50 px-1.5 py-px font-semibold text-lavender-700" title="Content opportunity score">
-              {idea.score}
-            </span>
+            <ScoreBand score={idea.score} className="!px-1.5 !py-px !text-[11px]" />
             <span className="inline-flex items-center gap-0.5">
               <Layers className="h-3 w-3" aria-hidden /> {idea.clips.length}
             </span>

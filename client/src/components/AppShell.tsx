@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronsUpDown,
@@ -7,7 +7,7 @@ import {
   Lightbulb,
   LogOut,
   Map,
-  Menu as MenuIcon,
+  MoreHorizontal,
   Plus,
   Search,
   Settings,
@@ -50,6 +50,60 @@ const GROUPS: Array<{ label: string; items: NavItem[]; admin?: boolean }> = [
   },
   { label: 'Admin', admin: true, items: [{ to: '/admin', label: 'Trend admin', icon: ShieldCheck }] },
 ];
+
+/** Phone navigation: the four places people go most, labelled, plus More for the rest (WCAG target ≥ 48px). */
+const TABS: NavItem[] = [
+  { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
+  { to: '/trips', label: 'Trips', icon: Map },
+  { to: '/ideas', label: 'Ideas', icon: Lightbulb },
+  { to: '/library', label: 'Library', icon: Images },
+];
+
+function BottomTabs({ onMore, moreOpen }: { onMore: () => void; moreOpen: boolean }) {
+  const { pathname } = useLocation();
+  const inTabs = TABS.some((t) => pathname.startsWith(t.to));
+  return (
+    <nav
+      aria-label="Primary"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
+    >
+      <ul className="mx-auto grid max-w-lg grid-cols-5">
+        {TABS.map(({ to, label, icon: Icon }) => (
+          <li key={to}>
+            <NavLink
+              to={to}
+              className={({ isActive }) =>
+                cn('flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors', isActive ? 'text-lavender-700' : 'text-muted hover:text-charcoal')
+              }
+            >
+              {({ isActive }) => (
+                <>
+                  <span className={cn('flex h-7 w-12 items-center justify-center rounded-full transition-colors', isActive && 'bg-lavender-100')}>
+                    <Icon className="h-5 w-5" aria-hidden />
+                  </span>
+                  {label}
+                </>
+              )}
+            </NavLink>
+          </li>
+        ))}
+        <li>
+          <button
+            onClick={onMore}
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+            className={cn('flex h-16 w-full flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors', !inTabs || moreOpen ? 'text-lavender-700' : 'text-muted hover:text-charcoal')}
+          >
+            <span className={cn('flex h-7 w-12 items-center justify-center rounded-full', (!inTabs || moreOpen) && 'bg-lavender-100')}>
+              <MoreHorizontal className="h-5 w-5" aria-hidden />
+            </span>
+            More
+          </button>
+        </li>
+      </ul>
+    </nav>
+  );
+}
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -121,6 +175,23 @@ export function AppShell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // The More drawer is modal: focus its close button on open, keep Tab inside, close on Escape, restore focus
+  const drawerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const before = document.activeElement as HTMLElement | null;
+    drawerRef.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    return () => before?.focus?.();
+  }, [mobileOpen]);
+  function onDrawerKey(e: ReactKeyboardEvent) {
+    if (e.key === 'Escape') return setMobileOpen(false);
+    if (e.key !== 'Tab' || !drawerRef.current) return;
+    const f = [...drawerRef.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input,[tabindex]:not([tabindex="-1"])')];
+    if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) (e.preventDefault(), f[f.length - 1].focus());
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) (e.preventDefault(), f[0].focus());
+  }
+
   async function logout() {
     await api.logout();
     await refresh();
@@ -162,9 +233,9 @@ export function AppShell() {
       </div>
       <div className="space-y-1 border-t border-line p-3">
         {health && (
-          <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-muted" title={health.ai.isMock ? 'No GEMINI_API_KEY: analysis and ideas come from the offline mock' : `Model ${health.ai.model}`}>
+          <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-muted" title={health.ai.isMock ? 'No Gemini API key: analysis and ideas come from the offline sample provider' : `Model ${health.ai.model}`}>
             <span className={cn('h-1.5 w-1.5 rounded-full', health.ai.isMock ? 'bg-peach-500' : 'bg-emerald-500')} aria-hidden />
-            {health.ai.isMock ? 'Mock AI mode' : `Gemini · ${health.ai.model}`}
+            {health.ai.isMock ? 'Sample AI mode' : `Gemini · ${health.ai.model}`}
             {!health.media.ffmpeg && <span className="ml-auto text-red-700">FFmpeg missing</span>}
           </div>
         )}
@@ -183,12 +254,13 @@ export function AppShell() {
               { label: 'Sign out', icon: <LogOut />, onSelect: () => void logout(), danger: true },
             ]}
             trigger={(p) => (
-              <button {...p} className="flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-stone-900/[0.04]" aria-label="Account menu">
+              <button {...p} className="flex w-full items-center gap-3 rounded-lg p-2 text-left transition-colors hover:bg-stone-900/[0.04]">
                 <Avatar name={displayName} src={user.avatarUrl} size={32} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-semibold text-charcoal">{displayName}</span>
                   <span className="block truncate text-xs text-muted">{isAdmin ? 'Admin' : user.email}</span>
                 </span>
+                <span className="sr-only">Account menu</span>
                 <ChevronsUpDown className="h-4 w-4 text-faint" aria-hidden />
               </button>
             )}
@@ -204,25 +276,27 @@ export function AppShell() {
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[264px] border-r border-line bg-[#F4F1EC] lg:block">{sidebar}</aside>
+      <aside aria-label="Sidebar" className="fixed inset-y-0 left-0 z-30 hidden w-[264px] border-r border-line bg-[#F4F1EC] lg:block">{sidebar}</aside>
 
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-line bg-canvas/85 px-3 backdrop-blur-md lg:hidden">
-        <IconButton label="Open navigation" onClick={() => setMobileOpen(true)}>
-          <MenuIcon />
-        </IconButton>
-        <Link to="/dashboard" aria-label="TripTale home">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-line bg-canvas/85 px-4 backdrop-blur-md lg:hidden">
+        <Link to="/dashboard" aria-label="TripTale home" className="rounded-lg">
           <Logo size={28} />
         </Link>
-        <IconButton label="Search" onClick={() => setPaletteOpen(true)}>
-          <Search />
-        </IconButton>
+        <div className="flex items-center gap-1">
+          <IconButton label="Search" onClick={() => setPaletteOpen(true)}>
+            <Search />
+          </IconButton>
+          <IconButton label="New trip" onClick={() => navigate('/trips/new')}>
+            <Plus />
+          </IconButton>
+        </div>
       </header>
 
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+        <div ref={drawerRef} className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="More navigation" onKeyDown={onDrawerKey}>
           <div className="absolute inset-0 animate-fade-in bg-stone-950/35" onClick={() => setMobileOpen(false)} aria-hidden />
           <div className="absolute inset-y-0 left-0 w-[288px] animate-slide-in-left bg-[#F4F1EC] shadow-pop">
-            <IconButton label="Close navigation" size="sm" onClick={() => setMobileOpen(false)} className="absolute right-3 top-4">
+            <IconButton data-autofocus label="Close navigation" size="sm" onClick={() => setMobileOpen(false)} className="absolute right-3 top-4">
               <X />
             </IconButton>
             {sidebar}
@@ -230,12 +304,13 @@ export function AppShell() {
         </div>
       )}
 
-      <main id="main" tabIndex={-1} className="focus:outline-none lg:pl-[264px]">
+      <main id="main" tabIndex={-1} className="pb-[calc(4rem+env(safe-area-inset-bottom))] focus:outline-none lg:pb-0 lg:pl-[264px]">
         <div className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
           <Outlet />
         </div>
       </main>
 
+      <BottomTabs onMore={() => setMobileOpen(true)} moreOpen={mobileOpen} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} isAdmin={isAdmin} />
     </div>
   );

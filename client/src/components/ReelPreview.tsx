@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Heart, MessageCircle, Pause, Play, ScanLine, Send, Volume2, VolumeX } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Heart, MessageCircle, Pause, Play, ScanLine, Send, Volume2, VolumeX } from 'lucide-react';
 import { mediaUrl } from '../lib/api';
 import type { IdeaClip } from '../lib/types';
 import { cn, IconButton } from './ui';
@@ -43,6 +43,7 @@ export function ReelPreview({
   // Clips whose video can't play here (missing codec, expired preview) fall back to a timed still
   const [stills, setStills] = useState<Set<string>>(new Set());
   const video = useRef<HTMLVideoElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const clip = clips[active];
   const dur = clip ? clipSeconds(clip) : 0;
   const asVideo = Boolean(clip && clip.mediaType === 'video' && !clip.previewsExpiredAt && !stills.has(clip.id));
@@ -95,6 +96,16 @@ export function ReelPreview({
 
   useEffect(() => onProgress?.(before + elapsed), [before, elapsed, onProgress]);
 
+  // Never keep playing out of sight: pause when the phone scrolls off-screen or the tab is hidden
+  useEffect(() => {
+    if (!playing || !root.current) return;
+    const io = new IntersectionObserver(([e]) => !e.isIntersecting && setPlaying(false), { threshold: 0.25 });
+    io.observe(root.current);
+    const onHide = () => document.visibilityState === 'hidden' && setPlaying(false);
+    document.addEventListener('visibilitychange', onHide);
+    return () => (io.disconnect(), document.removeEventListener('visibilitychange', onHide));
+  }, [playing]);
+
   function advance() {
     if (active < clips.length - 1) onActiveChange(active + 1);
     else {
@@ -112,6 +123,7 @@ export function ReelPreview({
 
   return (
     <div
+      ref={root}
       className="flex flex-col items-center"
       tabIndex={0}
       role="group"
@@ -136,7 +148,8 @@ export function ReelPreview({
               src={mediaUrl.preview(clip.mediaId)}
               muted={muted}
               playsInline
-              preload="auto"
+              preload="metadata"
+              poster={mediaUrl.thumbnail(clip.mediaId)}
               onLoadedMetadata={(e) => (e.currentTarget.currentTime = clip.startSec ?? 0)}
               onError={() => markStill(clip.id)}
               className="absolute inset-0 h-full w-full object-cover"
@@ -207,8 +220,17 @@ export function ReelPreview({
             </div>
           )}
 
-          {/* Tap zones like Stories: left = back, right = next */}
+          {/* Tap zones like Stories: left = back, centre = play/pause, right = next (keyboard uses the controls below) */}
           <button className="absolute inset-y-0 left-0 w-1/3" onClick={() => go(-1)} aria-label="Previous" tabIndex={-1} />
+          {!slides && (
+            <button className="group absolute inset-y-0 left-1/3 w-1/3" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pause preview' : 'Play preview'} tabIndex={-1}>
+              {!playing && (
+                <span className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition group-hover:bg-black/60" aria-hidden>
+                  <Play className="ml-0.5 h-6 w-6" />
+                </span>
+              )}
+            </button>
+          )}
           <button className="absolute inset-y-0 right-0 w-1/3" onClick={() => go(1)} aria-label="Next" tabIndex={-1} />
         </div>
         <span className="absolute left-1/2 top-4 h-1.5 w-16 -translate-x-1/2 rounded-full bg-black/80" aria-hidden />
@@ -222,7 +244,7 @@ export function ReelPreview({
         {!slides && (
           <button
             onClick={() => setPlaying((p) => !p)}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-charcoal text-white shadow-xs transition hover:bg-ink-soft"
+            className="flex h-11 w-11 items-center justify-center rounded-full bg-charcoal text-white shadow-xs transition hover:bg-ink-soft"
             aria-label={playing ? 'Pause preview' : 'Play preview'}
           >
             {playing ? <Pause className="h-4 w-4" /> : <Play className="ml-0.5 h-4 w-4" />}
@@ -245,6 +267,28 @@ export function ReelPreview({
           </>
         )}
       </div>
+
+      {/* Text version of what the preview shows, for screen readers and anyone who can't watch it */}
+      <details className="mt-3 w-full max-w-[280px] rounded-xl border border-line bg-surface text-sm">
+        <summary className="flex h-10 cursor-pointer items-center gap-2 px-3 text-xs font-semibold text-muted hover:text-charcoal">
+          <FileText className="h-3.5 w-3.5" aria-hidden /> Script (text version)
+        </summary>
+        <ol className="space-y-2 border-t border-line px-3 py-2.5 text-xs">
+          {clips.map((c, i) => {
+            const at = clips.slice(0, i).reduce((n, x) => n + clipSeconds(x), 0);
+            const text = c.onScreenText ?? (i === 0 ? hook : null);
+            return (
+              <li key={c.id}>
+                <span className="tabular font-semibold text-charcoal">
+                  {slides ? `Slide ${i + 1}` : `${fmt(at)}–${fmt(at + clipSeconds(c))}`}
+                </span>{' '}
+                <span className="text-muted">{c.segmentDescription || c.note || c.filename}</span>
+                {text && <span className="block text-charcoal">On screen: “{text}”</span>}
+              </li>
+            );
+          })}
+        </ol>
+      </details>
     </div>
   );
 }
@@ -260,22 +304,25 @@ export function RecipeTimeline({ clips, active, onSelect, playhead }: { clips: I
       <div className="relative">
         <div className="flex h-16 gap-1 overflow-hidden rounded-xl" role="list" aria-label="Timeline">
           {clips.map((c, i) => (
+            <div key={c.id} role="listitem" className="flex min-w-[28px]" style={{ flexGrow: clipSeconds(c), flexBasis: 0 }}>
             <button
-              key={c.id}
-              role="listitem"
               onClick={() => onSelect(i)}
               title={`${i + 1}. ${c.filename} · ${clipSeconds(c)}s`}
-              aria-label={`Clip ${i + 1}, ${clipSeconds(c)} seconds`}
               aria-current={i === active}
-              style={{ flexGrow: clipSeconds(c), flexBasis: 0, backgroundImage: `url(${mediaUrl.thumbnail(c.mediaId)})` }}
+              style={{ backgroundImage: `url(${mediaUrl.thumbnail(c.mediaId)})` }}
               className={cn(
-                'relative min-w-[28px] bg-cover bg-center transition-[filter,box-shadow]',
+                'relative w-full bg-cover bg-center transition-[filter,box-shadow]',
                 i === active ? 'ring-2 ring-inset ring-lavender-500' : 'brightness-[0.85] hover:brightness-100'
               )}
             >
-              <span className="absolute left-1 top-1 rounded bg-black/65 px-1 text-[10px] font-bold text-white">{i + 1}</span>
+              <span className="absolute left-1 top-1 rounded bg-black/65 px-1 text-[10px] font-bold text-white">
+                <span className="sr-only">Clip </span>
+                {i + 1}
+                <span className="sr-only">, {clipSeconds(c)} seconds</span>
+              </span>
               {c.onScreenText && <span className="absolute inset-x-1 bottom-1 truncate rounded bg-white/90 px-1 text-left text-[9px] font-semibold text-charcoal">{c.onScreenText}</span>}
             </button>
+            </div>
           ))}
         </div>
         <span className="pointer-events-none absolute -bottom-1 -top-1 w-0.5 rounded-full bg-red-500 shadow transition-[left] duration-100" style={{ left: `${Math.min(100, (playhead / total) * 100)}%` }} aria-hidden />

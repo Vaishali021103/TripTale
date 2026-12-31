@@ -212,7 +212,14 @@ function TrendEditor({ trend, onClose, onSaved }: { trend?: Trend; onClose: () =
     try {
       if (d.id) await api.admin.updateTrend(d.id, body);
       else await api.admin.createTrend(body);
-      toast.success(status === 'active' ? 'Trend published' : status === 'archived' ? 'Trend archived' : 'Trend saved');
+      if (status === 'archived' && d.id && trend && trend.status !== 'archived') {
+        const id = d.id;
+        const prev = trend.status;
+        toast.success('Trend archived', {
+          description: 'It no longer reaches the strategist.',
+          action: { label: 'Undo', onClick: async () => (await api.admin.updateTrend(id, { status: prev }), onSaved()) },
+        });
+      } else toast.success(status === 'active' ? 'Trend published' : status === 'archived' ? 'Trend archived' : 'Trend saved');
       onSaved();
       onClose();
     } catch (e) {
@@ -401,7 +408,6 @@ function LibraryTab() {
 
 function SuggestionsTab() {
   const toast = useToast();
-  const confirm = useConfirm();
   const { data, error, reload } = useLoad(() => api.admin.trends({ status: 'suggested' }), []);
   const [editing, setEditing] = useState<Trend | null>(null);
   if (error) return <ErrorNote message={error} onRetry={() => reload()} />;
@@ -436,9 +442,12 @@ function SuggestionsTab() {
             variant="ghost"
             icon={<Trash2 />}
             onClick={async () => {
-              if (!(await confirm({ title: 'Reject this suggestion?', body: 'It will be archived and removed from the queue.', confirmLabel: 'Reject', danger: true }))) return;
+              // Rejecting only archives the suggestion, so it gets an Undo instead of a confirmation
               await api.admin.updateTrend(t.id, { status: 'archived' });
-              toast.success('Suggestion rejected');
+              toast.success('Suggestion rejected', {
+                description: t.title,
+                action: { label: 'Undo', onClick: async () => (await api.admin.updateTrend(t.id, { status: 'suggested' }), reload(true)) },
+              });
               void reload(true);
             }}
           >

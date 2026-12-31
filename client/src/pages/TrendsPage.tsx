@@ -5,6 +5,7 @@ import { MediaThumb } from '../components/media';
 import { Dialog, Sheet, useConfirm, useToast } from '../components/overlay';
 import { Alert, Button, Card, cn, DescriptionList, EmptyState, ErrorNote, Field, PageHeader, Pill, ProgressBar, SectionHeader, Segmented, Select, Skeleton, Switch, TrendKindBadge, inputClass } from '../components/ui';
 import { api } from '../lib/api';
+import { checkedLabel, trendEvidence } from '../lib/trendEvidence';
 import { label, plural, range, timeAgo } from '../lib/format';
 import { useLoad } from '../lib/hooks';
 import type { Trend, TrendFit } from '../lib/types';
@@ -47,6 +48,7 @@ function FitPanel({ fit }: { fit: TrendFit }) {
 }
 
 function TrendCard({ t, fit, onOpen }: { t: Trend; fit?: TrendFit; onOpen: () => void }) {
+  const ev = trendEvidence(t);
   return (
     <button onClick={onOpen} className="group flex flex-col rounded-2xl border border-line bg-surface p-4 text-left shadow-xs transition-all hover:-translate-y-px hover:border-line-strong hover:shadow-card">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -56,6 +58,14 @@ function TrendCard({ t, fit, onOpen }: { t: Trend; fit?: TrendFit; onOpen: () =>
       </div>
       <h3 className="mt-3 text-[15px] font-semibold leading-snug text-charcoal transition-colors group-hover:text-lavender-700">{t.title}</h3>
       <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-muted">{t.description}</p>
+      {ev && (
+        <div className="mt-3 rounded-lg bg-sunken px-2.5 py-2 text-xs">
+          <p className="font-semibold text-charcoal">
+            {ev.source} · <span className="font-medium text-muted">{checkedLabel(ev.checkedAt)}</span>
+          </p>
+          {ev.reasons.length > 0 && <p className="mt-0.5 line-clamp-2 text-muted">{ev.reasons.join(' · ')}</p>}
+        </div>
+      )}
       {t.audio?.title && t.audio.kind === 'trending_sound' && (
         <p className="mt-2 flex items-center gap-1.5 text-xs text-charcoal">
           <Music className="h-3.5 w-3.5 text-lavender-600" aria-hidden /> <span className="truncate">{t.audio.title}</span>
@@ -82,6 +92,7 @@ function TrendDetail({ t, fit, onClose, onChange }: { t: Trend; fit?: TrendFit; 
   const confirm = useConfirm();
   const toast = useToast();
   const ev = t.evidence as Record<string, unknown>;
+  const evidence = trendEvidence(t);
   const links = [...new Set([...(t.sourceUrl ? [t.sourceUrl] : []), ...t.exampleUrls])].slice(0, 4);
   async function withdraw() {
     if (!(await confirm({ title: 'Withdraw this suggestion?', body: 'It will be removed from the review queue.', confirmLabel: 'Withdraw', danger: true }))) return;
@@ -129,7 +140,7 @@ function TrendDetail({ t, fit, onClose, onChange }: { t: Trend; fit?: TrendFit; 
             <Music className="mt-0.5 h-4 w-4 shrink-0 text-lavender-600" aria-hidden />
             {t.audio.kind === 'trending_sound' ? (
               <span>
-                Trending sound: <b>{t.audio.title}</b>
+                Sound Instagram marked as trending: <b>{t.audio.title}</b>
                 {t.audio.artist && ` · ${t.audio.artist}`}
               </span>
             ) : (
@@ -149,6 +160,21 @@ function TrendDetail({ t, fit, onClose, onChange }: { t: Trend; fit?: TrendFit; 
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+        {evidence && (
+          <div className="rounded-xl border border-line bg-canvas p-3.5 text-sm">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Why it’s labelled verified</h3>
+            <p className="mt-1.5 font-semibold text-charcoal">{evidence.source}</p>
+            <p className="text-xs text-muted">{checkedLabel(evidence.checkedAt)}</p>
+            {evidence.reasons.length > 0 && (
+              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-ink-soft">
+                {evidence.reasons.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-2 text-xs text-muted">Past performance of other creators’ posts. It can’t promise how yours will do.</p>
           </div>
         )}
         {t.kind === 'verified' && (

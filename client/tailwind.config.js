@@ -3,7 +3,7 @@
  * TripTale design tokens.
  * Neutrals are warm (stone family) to match the editorial brand; violet ("lavender") is the primary
  * accent, peach the secondary. Text colors meet WCAG AA on canvas and surface:
- *   charcoal 16.9:1 · muted 5.3:1 · faint is decorative only (icons, dividers, placeholders).
+ *   charcoal 16.9:1 · muted 5.3:1 · faint 4.9:1 (secondary text, icons, placeholders).
  */
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
@@ -22,7 +22,7 @@ export default {
         charcoal: '#1C1917',
         ink: { DEFAULT: '#1C1917', soft: '#44403C' },
         muted: '#68625C',
-        faint: '#A8A29E',
+        faint: '#736D67',
         lavender: {
           50: '#F6F4FF',
           100: '#EDE9FE',

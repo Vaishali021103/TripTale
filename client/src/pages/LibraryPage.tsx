@@ -228,9 +228,9 @@ export function LibraryPage() {
                         : 'Videos'
                       : `${{ category: 'Category', visualQuality: 'Quality', contentPotential: 'Potential', destination: 'Destination', from: 'From', to: 'To' }[k]}: ${label(v)}`;
                 return (
-                  <span key={k} className="inline-flex h-7 items-center gap-1 rounded-lg border border-lavender-200 bg-lavender-50 pl-2.5 pr-1 text-xs font-medium text-lavender-800">
+                  <span key={k} className="inline-flex h-8 items-center gap-1 rounded-lg border border-lavender-200 bg-lavender-50 pl-2.5 pr-1 text-xs font-medium text-lavender-800">
                     {text}
-                    <button onClick={() => setFilters({ ...filters, [k]: '' })} className="rounded p-0.5 hover:bg-lavender-100" aria-label={`Remove filter ${text}`}>
+                    <button onClick={() => setFilters({ ...filters, [k]: '' })} className="hit-44 flex h-6 w-6 items-center justify-center rounded-md hover:bg-lavender-100" aria-label={`Remove filter ${text}`}>
                       <X className="h-3 w-3" />
                     </button>
                   </span>
@@ -370,7 +370,7 @@ export function LibraryPage() {
                           <button
                             onClick={() => setOpen({ mediaId: m.id, segmentId: null })}
                             className="group relative block w-full overflow-hidden rounded-lg ring-1 ring-line transition hover:ring-lavender-300 sm:rounded-xl"
-                            aria-label={`Open ${m.filename}`}
+                            aria-label={`Open ${m.filename}${m.mediaType === 'video' ? `, ${ts(m.durationSec)}` : ''}${m.analysis?.category ? `, ${m.analysis.category}` : ''}`}
                             title={m.analysis?.description ?? m.filename}
                           >
                             <MediaThumb mediaId={m.id} mediaType={m.mediaType} alt={m.filename} className="aspect-square transition duration-300 group-hover:scale-[1.03]" badge={m.mediaType === 'video' ? ts(m.durationSec) : undefined} />

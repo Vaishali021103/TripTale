@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Cpu, Database, Image as ImageIcon, Link2, ShieldAlert, Trash2, User } from 'lucide-react';
 import { useAuth } from '../components/Auth';
 import { Dialog, useConfirm, useToast } from '../components/overlay';
@@ -53,6 +53,17 @@ export function SettingsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [typed, setTyped] = useState('');
+  const { hash } = useLocation();
+  // Deep links such as /settings#ai (from the Sample AI explainer) land on their section once it renders
+  useEffect(() => {
+    if (!data || !hash) return;
+    const el = document.getElementById(hash.slice(1));
+    if (el) {
+      el.scrollIntoView({ block: 'start' });
+      el.setAttribute('tabindex', '-1');
+      el.focus({ preventScroll: true });
+    }
+  }, [data, hash]);
 
   if (loading && !data)
     return (
@@ -174,7 +185,7 @@ export function SettingsPage() {
           <Section
             id="ai"
             title="AI usage & budget"
-            description={data.ai.isMock ? 'Running the offline mock provider (no API key): results are placeholders.' : `Using ${data.ai.provider} · ${data.ai.model} · embeddings ${data.ai.embeddingModel}. Each item is analyzed once and cached.`}
+            description={data.ai.isMock ? 'Running the offline sample provider (no API key): descriptions, clip picks and captions are placeholders. Add a Gemini API key on the server to analyze your real footage.' : `Using ${data.ai.provider} · ${data.ai.model} · embeddings ${data.ai.embeddingModel}. Each item is analyzed once and cached.`}
           >
             <div className="px-6 py-5">
               <div className="mb-2 flex items-baseline justify-between text-sm">
@@ -236,7 +247,19 @@ export function SettingsPage() {
             />
           </Section>
 
-          <Section id="data" title="Data & privacy" description="What I keep, and how to remove it.">
+          <Section
+            id="data"
+            title="Data & privacy"
+            description={
+              <>
+                What I keep, and how to remove it. See also the{' '}
+                <Link to="/accessibility" className="font-medium text-lavender-700 hover:underline">
+                  accessibility statement
+                </Link>
+                .
+              </>
+            }
+          >
             <Row
               title="Stored media"
               description={`Only thumbnails and low-resolution previews are kept (storage: ${data.storage.driver}) so you can preview suggested clips. Originals are discarded after processing. Deleting a trip removes everything in it.`}

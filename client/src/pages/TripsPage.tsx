@@ -137,11 +137,14 @@ export function TripsPage() {
             />
           </div>
           {shown.length ? (
-            <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-              {shown.map((t) => (
-                <TripCard key={t.id} t={t} />
-              ))}
-            </div>
+            <>
+              <h2 className="sr-only">Your trips</h2>
+              <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                {shown.map((t) => (
+                  <TripCard key={t.id} t={t} />
+                ))}
+              </div>
+            </>
           ) : (
             <EmptyState compact icon={<Search />} title="No matching trips" body={`Nothing matches “${q}”. Try a trip name or destination.`} />
           )}

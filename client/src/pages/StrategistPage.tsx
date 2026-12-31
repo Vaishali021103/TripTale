@@ -4,7 +4,8 @@ import { CheckCircle2, Circle, Compass, Gem, Layers, ListOrdered, Loader2, Plus,
 import { IdeaCard } from '../components/ideas';
 import { MediaDetailModal, MediaThumb } from '../components/media';
 import { useToast } from '../components/overlay';
-import { Alert, Button, ButtonLink, Card, cn, EmptyState, ErrorNote, MockBadge, PageHeader, SectionHeader, Skeleton, Select } from '../components/ui';
+import { MockExplainer } from '../components/mock';
+import { Alert, Button, ButtonLink, Card, cn, EmptyState, ErrorNote, PageHeader, SectionHeader, Skeleton, Select } from '../components/ui';
 import { api } from '../lib/api';
 import { plural, range, timeAgo } from '../lib/format';
 import { useInterval, useLoad } from '../lib/hooks';
@@ -214,7 +215,7 @@ export function StrategistPage() {
               <p className="text-xs font-semibold uppercase tracking-[0.08em] text-lavender-200">Your brief</p>
               <p className="mt-3 max-w-3xl font-serif text-[26px] leading-snug text-white sm:text-[30px]">{done.summary}</p>
               <div className="mt-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-stone-300">
-                <MockBadge isMock={done.isMock} />
+                <MockExplainer isMock={done.isMock} what="these ideas" />
                 <span>Updated {timeAgo(done.completedAt ?? done.createdAt)}</span>
                 {done.droppedReferences > 0 && <span>· {plural(done.droppedReferences, 'unverifiable clip suggestion')} removed</span>}
               </div>

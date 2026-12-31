@@ -46,12 +46,17 @@ export function IdeasPage() {
   const c = data?.counts;
 
   /** Optimistic status change from the board; rolled back if the server refuses. */
-  async function move(idea: ContentIdea, status: IdeaStatus) {
+  async function move(idea: ContentIdea, status: IdeaStatus, undoing = false) {
     const patch = (st: IdeaStatus) => setData((d) => (d ? { ...d, ideas: d.ideas.map((i) => (i.id === idea.id ? { ...i, status: st } : i)) } : d));
     patch(status);
     try {
       await api.updateIdea(idea.id, { status });
-      toast.success(status === 'completed' ? 'Marked as posted' : `Moved to ${label(status)}`, idea.title);
+      if (!undoing) {
+        toast.success(status === 'completed' ? 'Marked as posted' : `Moved to ${label(status)}`, {
+          description: idea.title,
+          action: { label: 'Undo', onClick: () => move({ ...idea, status }, idea.status, true) },
+        });
+      }
       void reload(true);
     } catch (e) {
       patch(idea.status);
@@ -185,9 +190,9 @@ export function IdeasPage() {
       <div className="mt-4 flex min-h-[32px] flex-wrap items-center gap-2 text-sm text-muted" aria-live="polite">
         <span className="mr-1">{data ? plural(ideas.length, 'idea') : ' '}</span>
         {chips.map((c) => (
-          <span key={c.key} className="inline-flex h-7 items-center gap-1 rounded-lg border border-lavender-200 bg-lavender-50 pl-2.5 pr-1 text-xs font-medium text-lavender-800">
+          <span key={c.key} className="inline-flex h-8 items-center gap-1 rounded-lg border border-lavender-200 bg-lavender-50 pl-2.5 pr-1 text-xs font-medium text-lavender-800">
             {c.label}
-            <button onClick={c.clear} className="rounded p-0.5 hover:bg-lavender-100" aria-label={`Remove filter ${c.label}`}>
+            <button onClick={c.clear} className="hit-44 flex h-6 w-6 items-center justify-center rounded-md hover:bg-lavender-100" aria-label={`Remove filter ${c.label}`}>
               <X className="h-3 w-3" />
             </button>
           </span>
@@ -210,11 +215,14 @@ export function IdeasPage() {
         ) : view === 'board' ? (
           <IdeaBoard ideas={ideas} onMove={move} />
         ) : ideas.length ? (
+          <>
+          <h2 className="sr-only">Ideas</h2>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {ideas.map((i) => (
               <IdeaCard key={i.id} idea={i} />
             ))}
           </div>
+          </>
         ) : filtersOn ? (
           <EmptyState
             icon={<Search />}

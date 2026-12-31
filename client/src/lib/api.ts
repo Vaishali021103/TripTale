@@ -42,6 +42,20 @@ function qs(q?: Query): string {
   return s ? `?${s}` : '';
 }
 
+/**
+ * Turns transport failures and generic server errors into plain language a person can act on.
+ * Messages the server wrote for people (AppError) pass through unchanged.
+ */
+export function friendlyMessage(status: number, code: string, message: string | undefined): string {
+  if (status === 0) return 'Can’t reach TripTale. Check your internet connection, then try again.';
+  if (status === 429) return 'That was a lot of requests in a short time. Wait a minute, then try again.';
+  if (status === 401 && !message) return 'Your session has ended. Sign in again to continue.';
+  if (code === 'VALIDATION_ERROR') return 'Some of that input wasn’t accepted. Check the fields and try again.';
+  if (status >= 502 && status <= 504) return 'TripTale is restarting or briefly unavailable. Try again in a moment.';
+  if (status >= 500) return 'Something went wrong on our side. Your work is saved; try again in a moment.';
+  return message ?? `That didn’t work (error ${status}). Try again.`;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${url}`, {
     method,
@@ -52,11 +66,14 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
+  }).catch(() => {
+    throw new ApiError(friendlyMessage(0, 'NETWORK', undefined), 0, 'NETWORK');
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(data?.error?.message ?? `Request failed (${res.status})`, res.status, data?.error?.code ?? 'ERROR');
+    const code = data?.error?.code ?? 'ERROR';
+    throw new ApiError(friendlyMessage(res.status, code, data?.error?.message), res.status, code);
   }
   return data as T;
 }
@@ -122,7 +139,7 @@ export const api = {
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
         else reject(new ApiError(data?.error?.message ?? 'Upload failed', xhr.status, data?.error?.code ?? 'UPLOAD_FAILED'));
       };
-      xhr.onerror = () => reject(new ApiError('Network error during upload', 0, 'NETWORK'));
+      xhr.onerror = () => reject(new ApiError('The upload stopped because the connection dropped. Check your internet, then upload the remaining files again.', 0, 'NETWORK'));
       xhr.send(form);
     });
   },
@@ -143,8 +160,11 @@ export const api = {
   updateIdea: (id: string, body: { status?: string; isFavorite?: boolean }) => patch<{ idea: ContentIdea }>(`/ideas/${id}`, body).then((r) => r.idea),
   regenerate: (id: string, field: 'hook' | 'caption' | 'pov', instruction?: string) =>
     post<{ options: string[]; isMock: boolean }>(`/ideas/${id}/regenerate`, { field, instruction }),
-  applyField: (id: string, field: 'hook' | 'caption' | 'pov', value: string) =>
-    post<{ idea: ContentIdea }>(`/ideas/${id}/apply`, { field, value }).then((r) => r.idea),
+  /** source 'user' when the person typed the text; 'ai' when they picked an AI option */
+  applyField: (id: string, field: 'hook' | 'caption' | 'pov', value: string, source: 'ai' | 'user' = 'ai') =>
+    post<{ idea: ContentIdea }>(`/ideas/${id}/apply`, { field, value, source }).then((r) => r.idea),
+  trimClip: (id: string, clipId: string, range: { startSec: number; endSec: number } | { restore: true }) =>
+    patch<{ idea: ContentIdea }>(`/ideas/${id}/clips/${clipId}`, range).then((r) => r.idea),
 
   listTrends: (q?: Query) =>
     get<{ trends: Trend[]; fits: Record<string, TrendFit> | null; liveDataAvailable: boolean }>('/trends', q),
