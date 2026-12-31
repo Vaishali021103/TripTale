@@ -2,7 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import { Check, CheckCircle2, ClipboardCopy, Clock, Heart, History, ListChecks, Maximize2, MoreHorizontal, Music, RefreshCw, RotateCcw, Type, Wand2, X } from 'lucide-react';
 import { formatLabel } from '../components/instagram';
-import { ClipPlayer, MediaDetailModal, MediaThumb, PreviewUnavailable } from '../components/media';
+import { MediaDetailModal, MediaThumb } from '../components/media';
+import { RecipeTimeline, ReelPreview } from '../components/ReelPreview';
 import { Menu, useToast } from '../components/overlay';
 import { Button, Card, cn, ErrorNote, IconButton, MockBadge, PageHeader, Pill, ProgressBar, ScoreRing, Skeleton, TrendKindBadge, inputClass } from '../components/ui';
 import { api } from '../lib/api';
@@ -179,6 +180,7 @@ export function IdeaPage() {
   const { ideaId = '' } = useParams();
   const { data, setData, error, loading, reload } = useLoad(() => api.getIdea(ideaId), [ideaId]);
   const [activeClip, setActiveClip] = useState(0);
+  const [playhead, setPlayhead] = useState(0);
   const [open, setOpen] = useState<{ mediaId: string; segmentId: string | null } | null>(null);
   const idea = data?.idea;
 
@@ -213,7 +215,6 @@ export function IdeaPage() {
     toast.success(`${label(field)} updated`);
   }
 
-  const clip = idea.clips[activeClip];
   const b = idea.scoreBreakdown;
   const recipe = 'kind' in idea.recipe ? (idea.recipe as Recipe) : null;
   const unit = recipe?.kind === 'carousel' ? 'Slide' : recipe?.kind === 'story' ? 'Frame' : 'Clip';
@@ -294,19 +295,10 @@ export function IdeaPage() {
             </div>
             {recipe && <RecipeSummary recipe={recipe} />}
 
-            <div className="mt-5">
-              {clip?.previewsExpiredAt ? (
-                <PreviewUnavailable media={{ status: 'ready', previewsExpiredAt: clip.previewsExpiredAt, provider: 'google_photos' }} />
-              ) : clip ? (
-                clip.mediaType === 'video' ? (
-                  <ClipPlayer key={clip.id} mediaId={clip.mediaId} start={clip.startSec} end={clip.endSec} />
-                ) : (
-                  <img src={`/api/media/${clip.mediaId}/preview`} alt={clip.filename} className="max-h-[440px] w-full rounded-xl bg-sunken object-contain" />
-                )
-              ) : null}
-            </div>
-
-            <ol className="mt-4 space-y-2" aria-label={`${unit}s`}>
+            <div className="mt-6 grid gap-6 md:grid-cols-[260px_minmax(0,1fr)] md:items-start">
+              <ReelPreview clips={idea.clips} hook={idea.hook} kind={recipe?.kind ?? idea.format} active={activeClip} onActiveChange={setActiveClip} onProgress={setPlayhead} />
+              <div className="min-w-0">
+            <ol className="space-y-2" aria-label={`${unit}s`}>
               {idea.clips.map((c, i) => {
                 const active = i === activeClip;
                 return (
@@ -324,7 +316,7 @@ export function IdeaPage() {
                       )}
                     >
                       <span className={cn('flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm font-bold tabular', active ? 'bg-charcoal text-white' : 'bg-stone-100 text-muted')}>{i + 1}</span>
-                      <MediaThumb mediaId={c.mediaId} mediaType={c.mediaType} alt={c.filename} className="h-12 w-16 shrink-0 rounded-lg" />
+                      <MediaThumb mediaId={c.mediaId} mediaType={c.mediaType} alt={c.filename} className="h-12 w-16 shrink-0 rounded-lg md:hidden" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5 text-sm">
                           <span className="truncate font-medium text-charcoal">{c.filename}</span>
@@ -362,6 +354,13 @@ export function IdeaPage() {
                 );
               })}
             </ol>
+              </div>
+            </div>
+            {idea.clips.length > 1 && (recipe?.kind ?? idea.format) !== 'carousel' && (
+              <div className="mt-6 border-t border-line pt-5">
+                <RecipeTimeline clips={idea.clips} active={activeClip} onSelect={setActiveClip} playhead={playhead} />
+              </div>
+            )}
           </Card>
 
           <Card>

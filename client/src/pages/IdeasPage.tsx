@@ -1,15 +1,23 @@
-import { useState } from 'react';
-import { Lightbulb, Search, Sparkles, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Columns3, LayoutGrid, Lightbulb, Search, Sparkles, X } from 'lucide-react';
+import { IdeaBoard } from '../components/IdeaBoard';
 import { IdeaCard } from '../components/ideas';
+import { useToast } from '../components/overlay';
 import { Button, ButtonLink, EmptyState, ErrorNote, PageHeader, Segmented, Skeleton, Tabs, inputClass, Select } from '../components/ui';
 import { api } from '../lib/api';
-import { IDEA_CATEGORY_LABELS, plural } from '../lib/format';
+import { IDEA_CATEGORY_LABELS, label, plural } from '../lib/format';
 import { useDebounced, useLoad } from '../lib/hooks';
+import type { ContentIdea, IdeaStatus } from '../lib/types';
 
 type TabKey = 'active' | 'favorite' | 'saved' | 'planned' | 'completed' | 'dismissed';
+type View = 'grid' | 'board';
+const SOURCE_LABELS: Record<string, string> = { verified: 'Verified trend', evergreen: 'Evergreen format', ai_concept: 'Original concept' };
 
 export function IdeasPage() {
+  const toast = useToast();
   const trips = useLoad(() => api.listTrips(), []);
+  const [view, setView] = useState<View>(() => (localStorage.getItem('triptale.ideas.view') === 'board' ? 'board' : 'grid'));
+  useEffect(() => localStorage.setItem('triptale.ideas.view', view), [view]);
   const [tab, setTab] = useState<TabKey>('active');
   const [tripId, setTripId] = useState('');
   const [category, setCategory] = useState('');
@@ -19,23 +27,45 @@ export function IdeasPage() {
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
 
-  const { data, error, loading, reload } = useLoad(
+  const { data, error, loading, reload, setData } = useLoad(
     () =>
       api.listIdeas({
         tripId: tripId || undefined,
-        status: tab === 'favorite' ? 'active' : tab,
-        favorite: tab === 'favorite' ? true : undefined,
+        status: view === 'board' || tab === 'favorite' ? 'active' : tab,
+        favorite: view === 'grid' && tab === 'favorite' ? true : undefined,
         category: category || undefined,
         format: format || undefined,
         q: dq || undefined,
         sort,
       }),
-    [tab, tripId, category, format, dq, sort]
+    [tab, tripId, category, format, dq, sort, view]
   );
 
   const ideas = (data?.ideas ?? []).filter((i) => !trendKind || i.trendKind === trendKind);
   const filtersOn = [tripId, category, format, trendKind, q].filter(Boolean).length;
   const c = data?.counts;
+
+  /** Optimistic status change from the board; rolled back if the server refuses. */
+  async function move(idea: ContentIdea, status: IdeaStatus) {
+    const patch = (st: IdeaStatus) => setData((d) => (d ? { ...d, ideas: d.ideas.map((i) => (i.id === idea.id ? { ...i, status: st } : i)) } : d));
+    patch(status);
+    try {
+      await api.updateIdea(idea.id, { status });
+      toast.success(status === 'completed' ? 'Marked as posted' : `Moved to ${label(status)}`, idea.title);
+      void reload(true);
+    } catch (e) {
+      patch(idea.status);
+      toast.error('Couldn’t move the idea', (e as Error).message);
+    }
+  }
+
+  const chips = [
+    tripId && { key: 'trip', label: `Trip: ${trips.data?.find((t) => t.id === tripId)?.name ?? '…'}`, clear: () => setTripId('') },
+    category && { key: 'category', label: `Category: ${IDEA_CATEGORY_LABELS[category] ?? label(category)}`, clear: () => setCategory('') },
+    format && { key: 'format', label: `Format: ${label(format)}`, clear: () => setFormat('') },
+    trendKind && { key: 'source', label: `Source: ${SOURCE_LABELS[trendKind]}`, clear: () => setTrendKind('') },
+    q && { key: 'q', label: `Search: “${q}”`, clear: () => setQ('') },
+  ].filter(Boolean) as Array<{ key: string; label: string; clear: () => void }>;
 
   function clearFilters() {
     setTripId('');
@@ -51,12 +81,38 @@ export function IdeasPage() {
         title="Content ideas"
         subtitle="Save the ideas you love, plan what to post next, and mark them posted when they’re live."
         actions={
-          <ButtonLink to="/strategist" icon={<Sparkles />}>
-            Find new ideas
-          </ButtonLink>
+          <>
+            <Segmented
+              label="View"
+              value={view}
+              onChange={setView}
+              items={[
+                {
+                  key: 'grid',
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <LayoutGrid className="h-3.5 w-3.5" aria-hidden /> Grid
+                    </span>
+                  ),
+                },
+                {
+                  key: 'board',
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Columns3 className="h-3.5 w-3.5" aria-hidden /> Board
+                    </span>
+                  ),
+                },
+              ]}
+            />
+            <ButtonLink to="/strategist" icon={<Sparkles />}>
+              Find new ideas
+            </ButtonLink>
+          </>
         }
       />
 
+      {view === 'grid' && (
       <Tabs
         label="Idea status"
         value={tab}
@@ -70,6 +126,7 @@ export function IdeasPage() {
           { key: 'dismissed', label: 'Dismissed' },
         ]}
       />
+      )}
 
       <div className="mt-5 flex flex-col gap-3 xl:flex-row xl:items-center">
         <div className="relative xl:w-72">
@@ -125,11 +182,19 @@ export function IdeasPage() {
         />
       </div>
 
-      <div className="mt-4 flex min-h-[28px] items-center justify-between text-sm text-muted" aria-live="polite">
-        <span>{data ? plural(ideas.length, 'idea') : ' '}</span>
-        {filtersOn > 0 && (
-          <Button variant="ghost" size="sm" icon={<X />} onClick={clearFilters}>
-            Clear filters
+      <div className="mt-4 flex min-h-[32px] flex-wrap items-center gap-2 text-sm text-muted" aria-live="polite">
+        <span className="mr-1">{data ? plural(ideas.length, 'idea') : ' '}</span>
+        {chips.map((c) => (
+          <span key={c.key} className="inline-flex h-7 items-center gap-1 rounded-lg border border-lavender-200 bg-lavender-50 pl-2.5 pr-1 text-xs font-medium text-lavender-800">
+            {c.label}
+            <button onClick={c.clear} className="rounded p-0.5 hover:bg-lavender-100" aria-label={`Remove filter ${c.label}`}>
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        ))}
+        {chips.length > 1 && (
+          <Button variant="ghost" size="sm" onClick={clearFilters}>
+            Clear all
           </Button>
         )}
       </div>
@@ -142,6 +207,8 @@ export function IdeasPage() {
               <Skeleton key={i} className="h-80 rounded-2xl" />
             ))}
           </div>
+        ) : view === 'board' ? (
+          <IdeaBoard ideas={ideas} onMove={move} />
         ) : ideas.length ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {ideas.map((i) => (

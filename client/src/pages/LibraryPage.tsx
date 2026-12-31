@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Check, Film, Image as ImageIcon, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import { CropBadge, HookBadge } from '../components/instagram';
 import { MediaDetailModal, MediaThumb } from '../components/media';
@@ -6,13 +6,43 @@ import { Button, Card, cn, EmptyState, ErrorNote, Field, MockBadge, PageHeader, 
 import { api } from '../lib/api';
 import { label, plural, range, ts } from '../lib/format';
 import { useLoad } from '../lib/hooks';
-import type { SearchHit } from '../lib/types';
+import type { MediaItem, SearchHit, Trip } from '../lib/types';
 
 const EXAMPLES = ['beautiful mountain videos', 'clips from my train journey', 'cinematic sunset photographs', 'walking through European streets', 'best opening shots for a travel reel'];
 
 const CATEGORIES = ['landscape', 'mountain', 'beach', 'water', 'city', 'street', 'architecture', 'food', 'cafe', 'people', 'transport', 'nature', 'nightlife', 'culture', 'adventure', 'accommodation', 'other'];
 
 const EMPTY_FILTERS = { tripId: '', mediaType: '', category: '', visualQuality: '', contentPotential: '', destination: '', from: '', to: '' };
+
+/**
+ * Photo-library grouping: newest capture day first, each day under its own sticky heading. Media
+ * without a capture time is grouped by trip so nothing is hidden.
+ */
+function groupMedia(items: MediaItem[], trips: Trip[]) {
+  const byKey = new Map<string, { key: string; title: string; subtitle: string; sort: number; items: MediaItem[] }>();
+  const tripName = new Map(trips.map((t) => [t.id, t.name]));
+  for (const m of items) {
+    let key: string;
+    let title: string;
+    let sort: number;
+    if (m.capturedAt) {
+      const d = new Date(m.capturedAt);
+      key = `d-${d.toISOString().slice(0, 10)}`;
+      title = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+      sort = d.getTime();
+    } else {
+      key = `t-${m.tripId}`;
+      title = tripName.get(m.tripId) ?? 'Trip';
+      sort = -1;
+    }
+    const g = byKey.get(key) ?? { key, title, subtitle: '', sort, items: [] };
+    g.items.push(m);
+    byKey.set(key, g);
+  }
+  return [...byKey.values()]
+    .sort((a, b) => b.sort - a.sort || a.title.localeCompare(b.title))
+    .map((g) => ({ ...g, subtitle: `${plural(g.items.length, 'item')}${g.sort === -1 ? ' · no capture date' : ''}` }));
+}
 
 function Toggle({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: string; title: string }) {
   return (
@@ -79,6 +109,7 @@ export function LibraryPage() {
     [filters.tripId, filters.mediaType, filters.category]
   );
   const activeFilters = Object.values(filters).filter(Boolean).length;
+  const groups = useMemo(() => groupMedia(browse.data?.items ?? [], trips.data ?? []), [browse.data, trips.data]);
 
   async function run(query: string) {
     if (!query.trim()) {
@@ -183,6 +214,35 @@ export function LibraryPage() {
           ))}
         </div>
 
+        {activeFilters > 0 && !showFilters && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            {(Object.entries(filters) as Array<[keyof typeof filters, string]>)
+              .filter(([, v]) => v)
+              .map(([k, v]) => {
+                const text =
+                  k === 'tripId'
+                    ? `Trip: ${trips.data?.find((t) => t.id === v)?.name ?? '…'}`
+                    : k === 'mediaType'
+                      ? v === 'photo'
+                        ? 'Photos'
+                        : 'Videos'
+                      : `${{ category: 'Category', visualQuality: 'Quality', contentPotential: 'Potential', destination: 'Destination', from: 'From', to: 'To' }[k]}: ${label(v)}`;
+                return (
+                  <span key={k} className="inline-flex h-7 items-center gap-1 rounded-lg border border-lavender-200 bg-lavender-50 pl-2.5 pr-1 text-xs font-medium text-lavender-800">
+                    {text}
+                    <button onClick={() => setFilters({ ...filters, [k]: '' })} className="rounded p-0.5 hover:bg-lavender-100" aria-label={`Remove filter ${text}`}>
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                );
+              })}
+            {activeFilters > 1 && (
+              <button onClick={() => setFilters(EMPTY_FILTERS)} className="h-7 rounded-lg px-2 text-xs font-semibold text-muted hover:bg-stone-100 hover:text-charcoal">
+                Clear all
+              </button>
+            )}
+          </div>
+        )}
         {showFilters && (
           <div id="library-filters" className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field label="Trip">
@@ -295,32 +355,51 @@ export function LibraryPage() {
                 ))}
               </div>
             ) : browse.data?.items.length ? (
-              <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7">
-                {browse.data.items.map((m) => (
-                  <li key={m.id}>
-                    <button
-                      onClick={() => setOpen({ mediaId: m.id, segmentId: null })}
-                      className="group relative block w-full overflow-hidden rounded-xl ring-1 ring-line transition hover:ring-lavender-300"
-                      aria-label={`Open ${m.filename}`}
-                      title={m.analysis?.description ?? m.filename}
-                    >
-                      <MediaThumb mediaId={m.id} mediaType={m.mediaType} alt={m.filename} className="aspect-square transition duration-300 group-hover:scale-[1.03]" badge={m.mediaType === 'video' ? ts(m.durationSec) : undefined} />
-                      {m.analysis?.category && (
-                        <span className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/60 to-transparent px-2 pb-1.5 pt-4 text-left text-[11px] font-medium capitalize text-white transition-transform group-hover:translate-y-0">
-                          {m.analysis.category}
-                        </span>
-                      )}
-                    </button>
-                  </li>
+              <div className="space-y-8">
+                {groups.map((g) => (
+                  <section key={g.key} aria-labelledby={`g-${g.key}`}>
+                    <div className="sticky top-14 z-10 -mx-1 mb-3 flex items-baseline gap-2 bg-canvas/90 px-1 py-2 backdrop-blur lg:top-0">
+                      <h3 id={`g-${g.key}`} className="text-sm font-semibold text-charcoal">
+                        {g.title}
+                      </h3>
+                      <span className="text-xs text-muted">{g.subtitle}</span>
+                    </div>
+                    <ul className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 sm:gap-2 lg:grid-cols-7">
+                      {g.items.map((m) => (
+                        <li key={m.id}>
+                          <button
+                            onClick={() => setOpen({ mediaId: m.id, segmentId: null })}
+                            className="group relative block w-full overflow-hidden rounded-lg ring-1 ring-line transition hover:ring-lavender-300 sm:rounded-xl"
+                            aria-label={`Open ${m.filename}`}
+                            title={m.analysis?.description ?? m.filename}
+                          >
+                            <MediaThumb mediaId={m.id} mediaType={m.mediaType} alt={m.filename} className="aspect-square transition duration-300 group-hover:scale-[1.03]" badge={m.mediaType === 'video' ? ts(m.durationSec) : undefined} />
+                            {m.analysis?.category && (
+                              <span className="absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-black/60 to-transparent px-2 pb-1.5 pt-4 text-left text-[11px] font-medium capitalize text-white transition-transform group-hover:translate-y-0">
+                                {m.analysis.category}
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
                 ))}
-              </ul>
+              </div>
             ) : (
               <EmptyState icon={filters.mediaType === 'video' ? <Film /> : <ImageIcon />} title="Nothing here yet" body="Import media into a trip and I’ll analyze it so you can search it here." />
             )}
           </>
         )}
       </div>
-      {open && <MediaDetailModal mediaId={open.mediaId} initialSegmentId={open.segmentId} onClose={() => setOpen(null)} />}
+      {open && (
+        <MediaDetailModal
+          mediaId={open.mediaId}
+          initialSegmentId={open.segmentId}
+          onClose={() => setOpen(null)}
+          nav={{ ids: results ? [...new Set(results.hits.map((h) => h.mediaId))] : groups.flatMap((g) => g.items.map((m) => m.id)), onChange: (id) => setOpen({ mediaId: id, segmentId: null }) }}
+        />
+      )}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Film, ImageOff, MapPin, Mic, Pause, Play, RotateCcw } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Film, ImageOff, MapPin, Mic, Pause, Play, RotateCcw } from 'lucide-react';
 import { api, mediaUrl } from '../lib/api';
 import { range, ts } from '../lib/format';
 import type { MediaItem, VideoSegment } from '../lib/types';
@@ -168,14 +168,43 @@ export function PreviewUnavailable({ media }: { media: Pick<MediaItem, 'status' 
 }
 
 /** Full view of one media item: preview, every detected segment, and the analysis (detected vs assumed). */
-export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { mediaId: string; initialSegmentId?: string | null; onClose: () => void }) {
+export function MediaDetailModal({
+  mediaId,
+  initialSegmentId,
+  onClose,
+  nav,
+}: {
+  mediaId: string;
+  initialSegmentId?: string | null;
+  onClose: () => void;
+  /** Lightbox navigation (photo-library pattern): the ordered ids being browsed, and how to open another. */
+  nav?: { ids: string[]; onChange: (id: string) => void };
+}) {
   const [media, setMedia] = useState<MediaItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(initialSegmentId ?? null);
+  const index = nav ? nav.ids.indexOf(mediaId) : -1;
+  const prevId = nav && index > 0 ? nav.ids[index - 1] : null;
+  const nextId = nav && index >= 0 && index < nav.ids.length - 1 ? nav.ids[index + 1] : null;
 
   useEffect(() => {
+    setMedia(null);
+    setError(null);
+    setActive(initialSegmentId ?? null);
     api.getMedia(mediaId).then(setMedia).catch((e: Error) => setError(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaId]);
+  useEffect(() => {
+    if (!nav) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, video')) return;
+      if (e.key === 'ArrowLeft' && prevId) nav.onChange(prevId);
+      if (e.key === 'ArrowRight' && nextId) nav.onChange(nextId);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [nav, prevId, nextId]);
   const seg = media?.segments?.find((s) => s.id === active) ?? null;
   const a = media?.analysis;
   const meta = media
@@ -192,6 +221,27 @@ export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { media
   return (
     <Dialog open onClose={onClose} size="xl" title={<span className="block truncate">{media?.filename ?? 'Loading…'}</span>} description={meta}>
       <div>
+        {nav && nav.ids.length > 1 && (
+          <div className="-mt-1 mb-4 flex items-center justify-between gap-3">
+            <button
+              onClick={() => prevId && nav.onChange(prevId)}
+              disabled={!prevId}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted hover:bg-stone-100 hover:text-charcoal disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden /> Previous
+            </button>
+            <span className="tabular text-xs text-muted" aria-live="polite">
+              {index + 1} of {nav.ids.length} · use ← → to browse
+            </span>
+            <button
+              onClick={() => nextId && nav.onChange(nextId)}
+              disabled={!nextId}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted hover:bg-stone-100 hover:text-charcoal disabled:opacity-40"
+            >
+              Next <ChevronRight className="h-4 w-4" aria-hidden />
+            </button>
+          </div>
+        )}
         {error && <p className="text-sm text-red-700">{error}</p>}
         {!media && !error && (
           <div className="grid gap-6 lg:grid-cols-5" role="status" aria-label="Loading media">

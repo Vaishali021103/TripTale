@@ -532,7 +532,7 @@ function MediaGrid({ tripId, refreshKey, onAddMedia }: { tripId: string; refresh
           </Button>
         </div>
       )}
-      {open && <MediaDetailModal mediaId={open} onClose={() => setOpen(null)} />}
+      {open && <MediaDetailModal mediaId={open} onClose={() => setOpen(null)} nav={{ ids: (data?.items ?? []).filter((m) => m.status === 'ready').map((m) => m.id), onChange: setOpen }} />}
     </section>
   );
 }
