@@ -19,6 +19,10 @@ export interface MediaJob {
 export interface StrategistJob {
   runId: string;
 }
+export interface ScoutScanJob {
+  kind: 'trending_audio';
+  countries?: string[];
+}
 
 /**
  * A fresh ioredis client. BullMQ 6 treats ioredis as an optional peer and, under native ESM, requires an
@@ -75,6 +79,9 @@ export const enqueue = {
       mediaIds.map((mediaId) => ({ name: 'analyze', data: { mediaId }, opts: { jobId: `analyze-${mediaId}-v${env.ANALYSIS_VERSION}` } }))
     ),
   strategist: (runId: string) => getQueues().strategist.add('strategist', { runId }, { jobId: `strategist-${runId}` }),
+  /** One scout scan per kind per UTC day: repeated "Run now" clicks don't spend the budget twice. */
+  scoutScan: (job: ScoutScanJob) =>
+    getQueues().maintenance.add('scout-scan', job, { jobId: `scout-${job.kind}-${new Date().toISOString().slice(0, 10)}` }),
 };
 
 /** Hourly maintenance (preview retention). A job scheduler runs it once per interval across all workers. */

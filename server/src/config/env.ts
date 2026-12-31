@@ -89,6 +89,26 @@ const schema = z.object({
   TREND_VERIFIED_DAYS: z.coerce.number().int().min(1).default(21),
   /** A creator's Reel is an outlier when its views (or likes) reach this multiple of the creator's median. */
   RADAR_OUTLIER_RATIO: z.coerce.number().min(1.5).default(3),
+
+  // Trend scout (admin-only, third-party Apify actors). Off unless SCOUT_ENABLED=true AND APIFY_TOKEN is set.
+  SCOUT_ENABLED: bool(false),
+  APIFY_TOKEN: z.string().default(''),
+  APIFY_BASE_URL: z.string().url().default('https://api.apify.com'),
+  /** Actor IDs ("username/actor-name") live in env so a broken actor can be swapped without a deploy. */
+  SCOUT_ACTOR_TRENDING_REELS: z.string().default('instagram-data-api/instagram-trending-reels-scraper'),
+  SCOUT_ACTOR_TRENDING_AUDIO: z.string().default('seemuapps/instagram-trending-reels-audio'),
+  SCOUT_ACTOR_REELS_SEARCH: z.string().default('memo23/instagram-reels-search-scraper'),
+  SCOUT_COUNTRIES: z.string().default('US,GB,IN'),
+  SCOUT_KEYWORDS: z.string().default('travel reels,bali travel,europe travel,road trip,solo travel,hidden gems'),
+  SCOUT_MAX_ITEMS_PER_RUN: z.coerce.number().int().min(1).max(1000).default(150),
+  /** Passed to Apify as maxTotalChargeUsd: the actor stops charging past this. */
+  SCOUT_MAX_USD_PER_RUN: z.coerce.number().positive().max(20).default(1),
+  /** TripTale refuses to start a run that could take this calendar month's spend past this. */
+  SCOUT_MONTHLY_BUDGET_USD: z.coerce.number().min(0).default(10),
+  SCOUT_VIRAL_RATIO: z.coerce.number().min(1).default(5),
+  SCOUT_RETENTION_DAYS: z.coerce.number().int().min(1).default(60),
+  /** Give up on (and abort) an Apify run after this long. */
+  SCOUT_RUN_TIMEOUT_SEC: z.coerce.number().int().min(30).max(3600).default(600),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -108,6 +128,10 @@ if (raw.NODE_ENV === 'production') {
     console.error('DEV_AUTH must be false in production.');
     process.exit(1);
   }
+}
+
+function csv(v: string): string[] {
+  return [...new Set(v.split(',').map((x) => x.trim()).filter(Boolean))];
 }
 
 const sessionSecret = raw.SESSION_SECRET || 'triptale-dev-only-session-secret';
@@ -136,6 +160,8 @@ export const env = {
   googleConfigured: Boolean(raw.GOOGLE_CLIENT_ID && raw.GOOGLE_CLIENT_SECRET),
   geminiConfigured: Boolean(raw.GEMINI_API_KEY) && !raw.AI_FORCE_MOCK,
   instagramConfigured: Boolean(raw.INSTAGRAM_GRAPH_ACCESS_TOKEN && raw.INSTAGRAM_BUSINESS_ACCOUNT_ID),
+  scoutCountries: csv(raw.SCOUT_COUNTRIES).map((c) => c.toUpperCase()),
+  scoutKeywords: csv(raw.SCOUT_KEYWORDS),
   strategistModel: raw.GEMINI_STRATEGIST_MODEL || raw.GEMINI_MODEL,
   googleRedirectUri: `${raw.PUBLIC_API_URL}/api/auth/google/callback`,
   adminEmails: new Set(raw.ADMIN_EMAILS.split(',').map((e) => e.trim().toLowerCase()).filter(Boolean)),
@@ -157,6 +183,11 @@ export function configReport(): string[] {
     line('Google sign-in / Photos', ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'], 'dev login and uploads only'),
     raw.AI_FORCE_MOCK ? 'AI: mock forced (AI_FORCE_MOCK=true)' : line('Gemini AI', ['GEMINI_API_KEY'], 'using the labeled mock provider'),
     line('Instagram live trends', ['INSTAGRAM_GRAPH_ACCESS_TOKEN', 'INSTAGRAM_BUSINESS_ACCOUNT_ID'], 'evergreen + admin trends only'),
+    !raw.SCOUT_ENABLED
+      ? 'Trend scout: off (SCOUT_ENABLED=false)'
+      : !raw.APIFY_TOKEN
+        ? 'Trend scout: NOT configured (missing APIFY_TOKEN) — scans are skipped'
+        : `Trend scout: enabled (budget $${raw.SCOUT_MONTHLY_BUDGET_USD}/month, max $${raw.SCOUT_MAX_USD_PER_RUN}/run)`,
     `Google Photos previews are kept ${raw.PREVIEW_RETENTION_DAYS} days`,
   ];
 }

@@ -4,14 +4,16 @@ import { env } from '../../config/env.js';
 import { query } from '../../db/pool.js';
 import { trendsRepo } from '../../db/repos/trends.js';
 import { tripsRepo } from '../../db/repos/trips.js';
+import { enqueue } from '../../jobs/queues.js';
 import { radarService } from '../../trends/radar/radarService.js';
+import { SCAN_KINDS, scoutService } from '../../trends/scout/scoutService.js';
 import { IG_FORMATS, TrendRequirementsSchema } from '../../trends/requirements.js';
 import { liveSourceStatus, refreshLiveTrends, withFreshness } from '../../trends/trendService.js';
 import { AppError } from '../../utils/AppError.js';
 import { userId } from '../auth.js';
 import { handler, idParam } from '../util.js';
 
-/** Admin area: curate the trend library and run the creator radar. Mounted behind requireAdmin. */
+/** Admin area: curate the trend library, run the creator radar and the trend scout. Mounted behind requireAdmin. */
 export const adminRouter = Router();
 
 const https = z
@@ -210,5 +212,43 @@ adminRouter.post(
   '/radar/posts/:postId/trend',
   handler(async (req, res) => {
     res.status(201).json({ trend: withFreshness(await radarService.createTrendFromPost(idParam(req, 'postId'), userId(req))) });
+  })
+);
+
+// ---------- Trend scout (third-party Apify actors; off unless SCOUT_ENABLED and APIFY_TOKEN are set) ----------
+
+const Country = z
+  .string()
+  .trim()
+  .regex(/^[A-Za-z]{2}$/, 'Use a two-letter country code')
+  .transform((c) => c.toUpperCase());
+
+adminRouter.get(
+  '/scout',
+  handler(async (_req, res) => {
+    res.json(await scoutService.status());
+  })
+);
+
+adminRouter.get(
+  '/scout/audio',
+  handler(async (req, res) => {
+    const f = z
+      .object({ country: Country.optional(), limit: z.coerce.number().int().min(1).max(200).default(100) })
+      .parse(req.query);
+    res.json({ audio: await scoutService.risingAudio(f), configured: scoutService.configured() });
+  })
+);
+
+/** Queues a scan; the worker runs it (actor runs take minutes). Idempotent per kind per UTC day. */
+adminRouter.post(
+  '/scout/run',
+  handler(async (req, res) => {
+    const b = z.object({ kind: z.enum(SCAN_KINDS), countries: z.array(Country).max(10).optional() }).parse(req.body ?? {});
+    if (!scoutService.configured()) {
+      throw new AppError('The trend scout is off. Set SCOUT_ENABLED=true and APIFY_TOKEN to use it.', 503, 'SCOUT_NOT_CONFIGURED');
+    }
+    const job = await enqueue.scoutScan(b);
+    res.status(202).json({ queued: true, jobId: job.id });
   })
 );

@@ -1,0 +1,5 @@
+[
+  { "shortCode": "SYNreel0201", "caption": "Synthetic hidden beach #Bali #travel", "ownerUsername": "@Syn.Traveler", "ownerFollowersCount": 2100, "videoPlayCount": 250000, "likesCount": 12000, "commentsCount": 340, "videoDuration": 14.5, "timestamp": "2026-12-28T10:00:00.000Z", "musicInfo": { "audio_id": "SYN-AUDIO-001", "song_name": "Synthetic Sunset Loop", "artist_name": "Fixture Artist", "uses_original_audio": false, "is_trending_in_clips": true } },
+  { "code": "SYNreel0202", "text": "made-up road trip", "user": { "username": "syn_roads", "follower_count": "45K" }, "play_count": "1.1M", "like_count": 30000, "taken_at": 1767200000, "hashtags": ["#RoadTrip", "vanlife"] },
+  { "caption": "no shortcode, invalid", "videoPlayCount": 10 }
+]

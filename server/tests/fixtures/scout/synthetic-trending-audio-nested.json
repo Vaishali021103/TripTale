@@ -1,0 +1,4 @@
+[
+  { "country_code": "gb", "music": { "audio_asset_id": "SYN-AUDIO-101", "song_name": "Fake Fjord Anthem", "artist_name": "Nobody Real" }, "clips_count": "12.3K", "is_trending_in_clips": true, "top_reels": ["https://www.instagram.com/reel/SYNreel0101/", "https://www.instagram.com/p/SYNreel0102/"] },
+  { "country_code": "GB", "music": { "audio_asset_id": "SYN-AUDIO-102", "song_name": "Placeholder Piano" }, "clips_count": "1.2M", "is_trending_in_clips": false }
+]
