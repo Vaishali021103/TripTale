@@ -18,6 +18,10 @@ export interface SearchFilters {
   minHook?: number;
   /** Only media/segments whose main subject survives a 9:16 crop */
   verticalSafe?: boolean;
+  /** true: only media used in a (non-dismissed) idea; false: only unused */
+  used?: boolean;
+  /** keyword skips the query embedding so results come back instantly; full adds semantic matches */
+  mode?: 'keyword' | 'full';
   limit?: number;
 }
 
@@ -54,11 +58,13 @@ const OPENING = /\b(open(ing|er)?|first shot|intro|hook shot|start(ing)? shot)\b
 export async function searchMedia(userId: string, q: string, f: SearchFilters = {}): Promise<{ hits: SearchHit[]; semantic: boolean }> {
   const provider = getAIProvider();
   let vec: string | null = null;
-  try {
-    const res = await metered({ userId, tripId: f.tripId ?? null, operation: 'search_embed' }, (p) => p.embed([q], 'query'));
-    vec = toVector(res.result[0]);
-  } catch (err) {
-    log.warn({ err: (err as Error).message }, 'Query embedding failed; falling back to full-text search');
+  if (f.mode !== 'keyword') {
+    try {
+      const res = await metered({ userId, tripId: f.tripId ?? null, operation: 'search_embed' }, (p) => p.embed([q], 'query'));
+      vec = toVector(res.result[0]);
+    } catch (err) {
+      log.warn({ err: (err as Error).message }, 'Query embedding failed; falling back to full-text search');
+    }
   }
   const minSim = provider.isMock ? 0.15 : 0.45;
   const openingBoost = OPENING.test(q);
@@ -76,6 +82,7 @@ export async function searchMedia(userId: string, q: string, f: SearchFilters = 
   if (f.visualQuality) add('a.visual_quality = ?', f.visualQuality);
   if (f.from) add('COALESCE(m.captured_at, m.created_at) >= ?::timestamptz', f.from);
   if (f.to) add("COALESCE(m.captured_at, m.created_at) < (?::date + interval '1 day')", f.to);
+  if (f.used !== undefined) cond.push(f.used ? "EXISTS (SELECT 1 FROM idea_clips c JOIN content_ideas i ON i.id = c.idea_id WHERE c.media_id = m.id AND i.status <> 'dismissed')" : "NOT EXISTS (SELECT 1 FROM idea_clips c JOIN content_ideas i ON i.id = c.idea_id WHERE c.media_id = m.id AND i.status <> 'dismissed')");
   const potentialIdx = f.contentPotential ? (params.push(`%${f.contentPotential}%`), params.length) : null;
   const extra = cond.length ? `AND ${cond.join(' AND ')}` : '';
 

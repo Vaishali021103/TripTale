@@ -17,6 +17,7 @@ const ListQuery = z.object({
   mediaType: z.enum(['photo', 'video']).optional(),
   status: z.enum(['pending', 'processing', 'ready', 'failed']).optional(),
   category: z.enum(MEDIA_CATEGORIES).optional(),
+  used: z.enum(['true', 'false']).optional().transform((v) => (v === undefined ? undefined : v === 'true')),
   limit: z.coerce.number().int().min(1).max(200).default(60),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -44,6 +45,9 @@ const SearchQuery = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((v) => v === 'true'),
+  used: z.enum(['true', 'false']).optional().transform((v) => (v === undefined ? undefined : v === 'true')),
+  /** keyword: full-text only, no embedding call (instant, free); full: hybrid with semantic matching */
+  mode: z.enum(['keyword', 'full']).default('full'),
   limit: z.coerce.number().int().min(1).max(100).default(40),
 });
 

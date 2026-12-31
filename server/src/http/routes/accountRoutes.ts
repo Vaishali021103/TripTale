@@ -12,6 +12,7 @@ import { revokeToken } from '../../integrations/google/oauth.js';
 import { getStorage, storageKeys } from '../../storage/ObjectStorage.js';
 import { liveSourceStatus } from '../../trends/trendService.js';
 import { endSession, userId } from '../auth.js';
+import { jobsFor } from '../jobsSummary.js';
 import { handler } from '../util.js';
 
 export const accountRouter = Router();
@@ -20,11 +21,14 @@ accountRouter.get(
   '/dashboard',
   handler(async (req, res) => {
     const uid = userId(req);
-    const [trips, counts, recentIdeas, activity] = await Promise.all([
+    const [trips, counts, recentIdeas, activity, jobs, preferences, newIdeas] = await Promise.all([
       tripsRepo.listForUser(uid),
       ideasRepo.countsForUser(uid),
       ideasRepo.list(uid, { status: 'active', sort: 'recent', limit: 6 }),
       eventsRepo.recentForUser(uid, 12),
+      jobsFor(uid),
+      usersRepo.getPreferences(uid),
+      queryOne<{ n: number }>("SELECT count(*)::int AS n FROM content_ideas WHERE user_id = $1 AND status = 'new'", [uid]),
     ]);
     const totals = trips.reduce(
       (acc, t) => ({
@@ -47,7 +51,39 @@ accountRouter.get(
       trips: trips.slice(0, 6),
       recentIdeas,
       activity,
+      jobs,
+      preferences,
+      toReview: newIdeas?.n ?? 0,
+      // The activation path, in order; the dashboard checklist mirrors it
+      activation: {
+        trip: trips.length > 0,
+        media: totals.photos + totals.videos > 0,
+        analyzed: (analyzedByType?.photos ?? 0) + (analyzedByType?.videos ?? 0) > 0,
+        idea: counts.total > 0,
+      },
     });
+  })
+);
+
+/** Polled by the app shell's jobs indicator. */
+accountRouter.get(
+  '/jobs',
+  handler(async (req, res) => {
+    res.json(await jobsFor(userId(req)));
+  })
+);
+
+accountRouter.patch(
+  '/account/preferences',
+  handler(async (req, res) => {
+    const body = z
+      .object({
+        platforms: z.array(z.enum(['instagram', 'tiktok', 'youtube'])).max(3).optional(),
+        postsPerWeek: z.number().int().min(1).max(14).nullable().optional(),
+        goal: z.enum(['recap', 'grow']).nullable().optional(),
+      })
+      .parse(req.body);
+    res.json({ preferences: await usersRepo.setPreferences(userId(req), body) });
   })
 );
 

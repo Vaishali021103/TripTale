@@ -39,6 +39,7 @@ authRouter.get(
     }
     res.json({
       user: req.user,
+      preferences: await usersRepo.getPreferences(req.user.id),
       google: await connectionSummary(req.user.id),
       auth: { devLogin: env.DEV_AUTH, google: env.googleConfigured },
     });

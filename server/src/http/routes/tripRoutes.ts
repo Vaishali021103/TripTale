@@ -144,17 +144,43 @@ tripRouter.delete(
   })
 );
 
-/** Polled by the UI: processing/analysis counts, sources and recent activity. */
+/**
+ * What analysis has found so far, shown while the trip is still being worked on (labor illusion done
+ * honestly): top scene categories with counts, and the most recently analyzed items as thumbnails.
+ */
+async function tripDiscoveries(tripId: string) {
+  const [categories, recent] = await Promise.all([
+    query<{ category: string; count: number }>(
+      `SELECT a.category, count(*)::int AS count FROM media_analyses a
+       JOIN media_items m ON m.id = a.media_id AND m.analysis_version = a.analysis_version
+       WHERE m.trip_id = $1 AND a.category IS NOT NULL GROUP BY a.category ORDER BY count DESC, a.category LIMIT 6`,
+      [tripId]
+    ),
+    query<{ id: string; media_type: string; filename: string }>(
+      `SELECT m.id, m.media_type, m.filename FROM media_analyses a
+       JOIN media_items m ON m.id = a.media_id AND m.analysis_version = a.analysis_version
+       WHERE m.trip_id = $1 ORDER BY a.created_at DESC LIMIT 8`,
+      [tripId]
+    ),
+  ]);
+  return {
+    discoveries: categories,
+    recentlyAnalyzed: recent.map((r) => ({ mediaId: r.id, mediaType: r.media_type, filename: r.filename })),
+  };
+}
+
+/** Polled by the UI: processing/analysis counts, sources, recent activity and discoveries so far. */
 tripRouter.get(
   '/:tripId/progress',
   handler(async (req, res) => {
     const trip = await ownTrip(req, idParam(req, 'tripId'));
-    const [sources, latestRun, events] = await Promise.all([
+    const [sources, latestRun, events, found] = await Promise.all([
       mediaSourcesRepo.listForTrip(trip.id),
       runsRepo.latestForTrip(trip.id),
       eventsRepo.recent(trip.id, 15),
+      tripDiscoveries(trip.id),
     ]);
-    res.json({ stats: trip.stats, sources, latestRun, events });
+    res.json({ stats: trip.stats, sources, latestRun, events, ...found });
   })
 );
 

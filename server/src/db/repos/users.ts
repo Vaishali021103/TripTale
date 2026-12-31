@@ -1,6 +1,6 @@
 import { env } from '../../config/env.js';
 import { decryptSecret, encryptSecret } from '../../lib/crypto.js';
-import type { User } from '../../types/domain.js';
+import type { User, UserPreferences } from '../../types/domain.js';
 import { mapRow } from '../mappers.js';
 import { query, queryOne } from '../pool.js';
 
@@ -47,7 +47,24 @@ export const usersRepo = {
   async delete(id: string): Promise<void> {
     await query('DELETE FROM users WHERE id = $1', [id]);
   },
+
+  async getPreferences(id: string): Promise<UserPreferences> {
+    const row = await queryOne<{ preferences: Partial<UserPreferences> }>('SELECT preferences FROM users WHERE id = $1', [id]);
+    return { ...DEFAULT_PREFERENCES, ...(row?.preferences ?? {}) };
+  },
+
+  /** Merges the given answers into the stored preferences and stamps when they were answered. */
+  async setPreferences(id: string, patch: Partial<Omit<UserPreferences, 'answeredAt'>>): Promise<UserPreferences> {
+    const row = await queryOne<{ preferences: Partial<UserPreferences> }>(
+      `UPDATE users SET preferences = preferences || $2::jsonb || jsonb_build_object('answeredAt', now()), updated_at = now()
+       WHERE id = $1 RETURNING preferences`,
+      [id, JSON.stringify(patch)]
+    );
+    return { ...DEFAULT_PREFERENCES, ...(row?.preferences ?? {}) };
+  },
 };
+
+export const DEFAULT_PREFERENCES: UserPreferences = { platforms: [], postsPerWeek: null, goal: null, answeredAt: null };
 
 export const sessionsRepo = {
   async create(tokenHash: string, userId: string, expiresAt: Date) {

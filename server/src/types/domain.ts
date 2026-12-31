@@ -53,6 +53,15 @@ export interface User {
   role: 'user' | 'admin';
 }
 
+/** First-run answers; each one sets a visible default (dashboard cadence target, format hints). */
+export interface UserPreferences {
+  platforms: Array<'instagram' | 'tiktok' | 'youtube'>;
+  /** Posting goal per week; drives the "planned vs goal" figure on the dashboard */
+  postsPerWeek: number | null;
+  goal: 'recap' | 'grow' | null;
+  answeredAt: string | null;
+}
+
 export interface Trip {
   id: string;
   userId: string;
@@ -72,6 +81,8 @@ export interface MediaItem {
   id: string;
   tripId: string;
   userId: string;
+  /** Ideas (not dismissed) that use this item; set by list queries */
+  ideaCount?: number;
   sourceId: string | null;
   provider: MediaProviderId;
   sourceMediaId: string;

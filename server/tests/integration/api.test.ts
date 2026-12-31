@@ -167,6 +167,64 @@ describe('media intelligence', () => {
   });
 });
 
+describe('library: keyword mode and the used filter', () => {
+  it('answers keyword-only searches without embedding the query', async () => {
+    const { agent, user } = await login('a@test.dev');
+    await seedAnalyzedTrip(agent, user.id);
+    const res = await agent.get('/api/media/search').query({ q: 'fondue', mode: 'keyword' });
+    expect(res.body.semantic).toBe(false);
+    expect(res.body.hits.map((h: { filename: string }) => h.filename)).toEqual(['IMG_0001.jpg']);
+  });
+
+  it('splits media into used and unused by ideas, and counts the ideas each item is in', async () => {
+    const { agent, user } = await login('a@test.dev');
+    const trip = await seedAnalyzedTrip(agent, user.id);
+    await runStrategist((await runsRepo.create(trip.id, user.id)).id);
+    const all = (await agent.get('/api/media').query({ tripId: trip.id })).body.items as Array<{ id: string; ideaCount: number }>;
+    const used = (await agent.get('/api/media').query({ tripId: trip.id, used: 'true' })).body.items as Array<{ id: string; ideaCount: number }>;
+    const unused = (await agent.get('/api/media').query({ tripId: trip.id, used: 'false' })).body.items as Array<{ id: string }>;
+    expect(used.length + unused.length).toBe(all.length);
+    expect(used.length).toBeGreaterThan(0);
+    expect(used.every((m) => m.ideaCount > 0)).toBe(true);
+    const usedSearch = (await agent.get('/api/media/search').query({ q: 'lake', used: 'false', mode: 'keyword' })).body.hits as Array<{ mediaId: string }>;
+    expect(usedSearch.every((h) => unused.some((m) => m.id === h.mediaId))).toBe(true);
+  });
+});
+
+describe('first run, jobs and progress', () => {
+  it('stores first-run answers and returns them with /me and the dashboard', async () => {
+    const { agent } = await login('a@test.dev');
+    expect((await agent.get('/api/auth/me')).body.preferences).toMatchObject({ platforms: [], postsPerWeek: null, answeredAt: null });
+    const saved = await agent.patch('/api/account/preferences').set(CSRF).send({ platforms: ['instagram', 'tiktok'], postsPerWeek: 3 });
+    expect(saved.body.preferences).toMatchObject({ platforms: ['instagram', 'tiktok'], postsPerWeek: 3 });
+    expect(saved.body.preferences.answeredAt).toBeTruthy();
+    expect((await agent.patch('/api/account/preferences').set(CSRF).send({ postsPerWeek: 99 })).status).toBe(400);
+    const dash = (await agent.get('/api/dashboard')).body;
+    expect(dash.preferences.postsPerWeek).toBe(3);
+    expect(dash.activation).toEqual({ trip: false, media: false, analyzed: false, idea: false });
+  });
+
+  it('tracks the activation path and reports discoveries while a trip is analyzed', async () => {
+    const { agent, user } = await login('a@test.dev');
+    const trip = await seedAnalyzedTrip(agent, user.id);
+    const progress = (await agent.get(`/api/trips/${trip.id}/progress`)).body;
+    expect(progress.discoveries.map((d: { category: string }) => d.category).sort()).toEqual(['food', 'mountain', 'water']);
+    expect(progress.recentlyAnalyzed).toHaveLength(3);
+    expect((await agent.get('/api/dashboard')).body.activation).toEqual({ trip: true, media: true, analyzed: true, idea: false });
+
+    const run = await runsRepo.create(trip.id, user.id);
+    expect((await agent.get('/api/jobs')).body.runs[0]).toMatchObject({ id: run.id, status: 'queued', tripName: 'Alps' });
+    await runStrategist(run.id);
+    const jobs = (await agent.get('/api/jobs')).body;
+    expect(jobs.trips).toEqual([]);
+    expect(jobs.runs[0]).toMatchObject({ id: run.id, status: 'completed' });
+    expect(jobs.runs[0].ideas).toBeGreaterThan(0);
+    const dash = (await agent.get('/api/dashboard')).body;
+    expect(dash.activation.idea).toBe(true);
+    expect(dash.toReview).toBeGreaterThan(0);
+  });
+});
+
 describe('content strategist', () => {
   it('generates ideas whose clips all reference real media with valid timestamps', async () => {
     const { agent, user } = await login('a@test.dev');
