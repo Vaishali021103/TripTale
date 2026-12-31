@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ArrowRight, BadgeCheck, Clapperboard, Clock, Crop, Film, Images, Layers, Lock, Search, ShieldCheck, Sparkles, TrendingUp, Type, Wand2 } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Camera, Clapperboard, Clock, Crop, Film, Images, Layers, Lock, Search, ShieldCheck, Sparkles, TrendingUp, Type, Wand2 } from 'lucide-react';
 import { useAuth } from '../components/Auth';
 import { Logo } from '../components/Logo';
 import { Pill, ScoreRing } from '../components/ui';
@@ -129,14 +129,14 @@ export function LandingPage() {
           <div className="relative mx-auto grid max-w-6xl items-center gap-16 px-4 pb-24 pt-16 sm:px-6 lg:grid-cols-[1.1fr_1fr] lg:pb-32 lg:pt-24">
             <div>
               <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface/80 px-3 py-1 text-xs font-semibold text-ink-soft shadow-xs backdrop-blur">
-                <Sparkles className="h-3.5 w-3.5 text-lavender-600" /> Your personal travel content strategist
+                <Camera className="h-3.5 w-3.5 text-lavender-600" aria-hidden /> Your footage. Your edit. We do the planning.
               </span>
               <h1 className="mt-6 text-[44px] font-bold leading-[1.02] tracking-[-0.03em] text-charcoal sm:text-6xl lg:text-[68px]">
                 Your trip is over.{' '}
                 <span className="font-serif text-[1.08em] font-normal italic tracking-normal text-lavender-700">Your content is just getting started.</span>
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted">
-                Came back with 3,000 photos and hundreds of videos? TripTale watches all of it, understands your trip, and tells you exactly what to post next, with the clips and timestamps to use. You stay the creator.
+                Came back with 3,000 photos and hundreds of videos? TripTale goes through the ones you pick and tells you exactly what to post next, with the clips and timestamps to use. You stay the creator.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
                 <Link to={cta} className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-charcoal px-6 text-[15px] font-semibold text-white shadow-card hover:bg-ink-soft">
@@ -148,7 +148,7 @@ export function LandingPage() {
               </div>
               <ul className="mt-10 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-muted">
                 {[
-                  { icon: Lock, text: 'Only sees what you select' },
+                  { icon: Lock, text: 'You pick the photos; it never sees the rest of your library' },
                   { icon: BadgeCheck, text: 'Trends always labeled' },
                   { icon: ShieldCheck, text: 'Never posts for you' },
                 ].map(({ icon: Icon, text }) => (

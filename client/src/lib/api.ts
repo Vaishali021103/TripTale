@@ -1,6 +1,8 @@
 import type {
   AlbumLinkAssessment,
   ContentIdea,
+  JobsSummary,
+  UserPreferences,
   Health,
   MediaItem,
   MediaSource,
@@ -21,6 +23,16 @@ import type {
   Trip,
   TripStats,
 } from './types';
+
+/**
+ * Tells the app-wide jobs indicator that background work just started, so it checks right away
+ * (and knows which strategist run to announce) instead of waiting for its next slow poll.
+ */
+export const JOBS_EVENT = 'triptale:jobs-changed';
+function jobsChanged<T>(r: T, runId?: string): T {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(JOBS_EVENT, { detail: { runId } }));
+  return r;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -105,7 +117,14 @@ export const api = {
       trips: Trip[];
       recentIdeas: ContentIdea[];
       activity: ProcessingEvent[];
+      jobs: JobsSummary;
+      preferences: UserPreferences;
+      toReview: number;
+      activation: { trip: boolean; media: boolean; analyzed: boolean; idea: boolean };
     }>('/dashboard'),
+  jobs: () => get<JobsSummary>('/jobs'),
+  savePreferences: (body: Partial<Pick<UserPreferences, 'platforms' | 'postsPerWeek' | 'goal'>>) =>
+    patch<{ preferences: UserPreferences }>('/account/preferences', body).then((r) => r.preferences),
 
   listTrips: () => get<{ trips: Trip[] }>('/trips').then((r) => r.trips),
   createTrip: (body: { name: string; destination: string; description: string; startDate: string | null; endDate: string | null; albumUrl: string | null }) =>
@@ -116,9 +135,16 @@ export const api = {
     patch<{ trip: Trip; albumLink: AlbumLinkAssessment | null }>(`/trips/${id}`, body),
   deleteTrip: (id: string) => del<void>(`/trips/${id}`),
   progress: (id: string) =>
-    get<{ stats: TripStats; sources: MediaSource[]; latestRun: StrategistRun | null; events: ProcessingEvent[] }>(`/trips/${id}/progress`),
+    get<{
+      stats: TripStats;
+      sources: MediaSource[];
+      latestRun: StrategistRun | null;
+      events: ProcessingEvent[];
+      discoveries: Array<{ category: string; count: number }>;
+      recentlyAnalyzed: Array<{ mediaId: string; mediaType: 'photo' | 'video'; filename: string }>;
+    }>(`/trips/${id}/progress`),
   timeline: (id: string) => get<Timeline>(`/trips/${id}/timeline`),
-  resume: (id: string) => post<{ queuedProcessing: number; queuedAnalysis: number }>(`/trips/${id}/resume`),
+  resume: (id: string) => post<{ queuedProcessing: number; queuedAnalysis: number }>(`/trips/${id}/resume`).then((r) => jobsChanged(r)),
 
   startPicker: (tripId: string) => post<{ source: MediaSource; pickerUri: string }>(`/trips/${tripId}/google-photos/sessions`),
   pollPicker: (tripId: string, sourceId: string) =>
@@ -136,7 +162,7 @@ export const api = {
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
       xhr.onload = () => {
         const data = JSON.parse(xhr.responseText || '{}');
-        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        if (xhr.status >= 200 && xhr.status < 300) resolve(jobsChanged(data));
         else reject(new ApiError(data?.error?.message ?? 'Upload failed', xhr.status, data?.error?.code ?? 'UPLOAD_FAILED'));
       };
       xhr.onerror = () => reject(new ApiError('The upload stopped because the connection dropped. Check your internet, then upload the remaining files again.', 0, 'NETWORK'));
@@ -144,15 +170,16 @@ export const api = {
     });
   },
 
-  listMedia: (q: { tripId?: string; mediaType?: string; category?: string; status?: string; limit?: number; offset?: number }) =>
+  listMedia: (q: { tripId?: string; mediaType?: string; category?: string; status?: string; used?: 'true' | 'false'; limit?: number; offset?: number }) =>
     get<{ items: MediaItem[]; total: number }>('/media', q),
   getMedia: (id: string) => get<{ media: MediaItem }>(`/media/${id}`).then((r) => r.media),
-  retryMedia: (id: string) => post<{ media: MediaItem }>(`/media/${id}/retry`),
+  retryMedia: (id: string) => post<{ media: MediaItem }>(`/media/${id}/retry`).then((r) => jobsChanged(r)),
   deleteMedia: (id: string) => del<void>(`/media/${id}`),
   search: (q: Query) => get<{ hits: SearchHit[]; semantic: boolean }>('/media/search', q),
 
   strategist: (tripId: string) => get<StrategistView>(`/strategist/trips/${tripId}`),
-  runStrategist: (tripId: string) => post<{ run: StrategistRun; alreadyRunning?: boolean }>(`/strategist/trips/${tripId}/runs`),
+  runStrategist: (tripId: string) =>
+    post<{ run: StrategistRun; alreadyRunning?: boolean }>(`/strategist/trips/${tripId}/runs`).then((r) => jobsChanged(r, r.run?.id)),
 
   listIdeas: (q: Query) =>
     get<{ ideas: ContentIdea[]; counts: { total: number; saved: number; planned: number; completed: number; favorites: number } }>('/ideas', q),

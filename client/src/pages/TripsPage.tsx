@@ -146,7 +146,17 @@ export function TripsPage() {
               </div>
             </>
           ) : (
-            <EmptyState compact icon={<Search />} title="No matching trips" body={`Nothing matches “${q}”. Try a trip name or destination.`} />
+            <EmptyState
+              compact
+              icon={<Search />}
+              title="No matching trips"
+              body={`Nothing matches “${q}”. Try a trip name or destination.`}
+              action={
+                <Button variant="secondary" size="sm" onClick={() => setQ('')}>
+                  Clear search
+                </Button>
+              }
+            />
           )}
         </>
       )}

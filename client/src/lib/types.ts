@@ -19,8 +19,21 @@ export interface GoogleConnection {
   lastError?: string | null;
 }
 
+export interface UserPreferences {
+  platforms: Array<'instagram' | 'tiktok' | 'youtube'>;
+  postsPerWeek: number | null;
+  goal: 'recap' | 'grow' | null;
+  answeredAt: string | null;
+}
+
+export interface JobsSummary {
+  trips: Array<{ tripId: string; tripName: string; importing: boolean; total: number; processing: number; analyzing: number; analyzed: number }>;
+  runs: Array<{ id: string; tripId: string; tripName: string; status: 'queued' | 'running' | 'completed' | 'failed'; completedAt: string | null; ideas: number }>;
+}
+
 export interface MeResponse {
   user: User | null;
+  preferences?: UserPreferences;
   google?: GoogleConnection;
   auth: { devLogin: boolean; google: boolean };
 }
@@ -135,6 +148,8 @@ export interface VideoSegment {
 export interface MediaItem {
   id: string;
   tripId: string;
+  /** Ideas (not dismissed) that use this item */
+  ideaCount?: number;
   filename: string;
   mediaType: MediaType;
   mimeType: string;

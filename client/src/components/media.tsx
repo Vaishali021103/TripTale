@@ -5,7 +5,7 @@ import { range, ts } from '../lib/format';
 import type { MediaItem, VideoSegment } from '../lib/types';
 import { CropBadge, EnergyBadge, HookBadge, InstagramPanel } from './instagram';
 import { Dialog } from './overlay';
-import { MockBadge, Pill, Skeleton } from './ui';
+import { cn, MockBadge, Pill, Skeleton } from './ui';
 
 export function MediaThumb({
   mediaId,
@@ -168,6 +168,32 @@ export function PreviewUnavailable({ media }: { media: Pick<MediaItem, 'status' 
 }
 
 /** Full view of one media item: preview, every detected segment, and the analysis (detected vs assumed). */
+/** Desktop filmstrip of the neighbours being browsed (hidden thumbnails slow people down in galleries). */
+function Filmstrip({ ids, current, onPick }: { ids: string[]; current: number; onPick: (id: string) => void }) {
+  const start = Math.max(0, Math.min(current - 5, ids.length - 11));
+  const shown = ids.slice(start, start + 11);
+  return (
+    <ol className="-mt-1 mb-4 hidden justify-center gap-1.5 md:flex" aria-label="Nearby items">
+      {shown.map((id, i) => {
+        const n = start + i;
+        const on = n === current;
+        return (
+          <li key={id}>
+            <button
+              onClick={() => onPick(id)}
+              aria-current={on}
+              aria-label={`Item ${n + 1} of ${ids.length}`}
+              className={cn('block overflow-hidden rounded-md transition', on ? 'ring-2 ring-lavender-500 ring-offset-1' : 'opacity-60 hover:opacity-100')}
+            >
+              <img src={mediaUrl.thumbnail(id)} alt="" loading="lazy" className="h-11 w-11 object-cover" />
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 export function MediaDetailModal({
   mediaId,
   initialSegmentId,
@@ -242,6 +268,7 @@ export function MediaDetailModal({
             </button>
           </div>
         )}
+        {nav && nav.ids.length > 1 && <Filmstrip ids={nav.ids} current={index} onPick={nav.onChange} />}
         {error && <p className="text-sm text-red-700">{error}</p>}
         {!media && !error && (
           <div className="grid gap-6 lg:grid-cols-5" role="status" aria-label="Loading media">

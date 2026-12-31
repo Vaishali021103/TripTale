@@ -1,16 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Cpu, Database, Image as ImageIcon, Link2, ShieldAlert, Trash2, User } from 'lucide-react';
+import { CalendarDays, Cpu, Database, Image as ImageIcon, Link2, ShieldAlert, Trash2, User } from 'lucide-react';
 import { useAuth } from '../components/Auth';
 import { Dialog, useConfirm, useToast } from '../components/overlay';
-import { Avatar, Button, Card, cn, ErrorNote, Field, PageHeader, Pill, ProgressBar, Skeleton, inputClass } from '../components/ui';
+import { Avatar, Button, Card, cn, ErrorNote, Field, PageHeader, Pill, ProgressBar, Select, Skeleton, inputClass } from '../components/ui';
 import { api, googleAuthUrl } from '../lib/api';
 import { label } from '../lib/format';
+import type { UserPreferences } from '../lib/types';
 import { useLoad } from '../lib/hooks';
 
 const SECTIONS = [
   { id: 'account', label: 'Account', icon: <User /> },
   { id: 'connections', label: 'Connections', icon: <Link2 /> },
+  { id: 'posting', label: 'Posting', icon: <CalendarDays /> },
   { id: 'ai', label: 'AI usage & budget', icon: <Cpu /> },
   { id: 'data', label: 'Data & privacy', icon: <Database /> },
 ];
@@ -28,6 +30,53 @@ function Section({ id, title, description, children }: { id: string; title: stri
         <div className="divide-y divide-line">{children}</div>
       </Card>
     </section>
+  );
+}
+
+const PLATFORM_OPTS: Array<{ key: UserPreferences['platforms'][number]; label: string }> = [
+  { key: 'instagram', label: 'Instagram' },
+  { key: 'tiktok', label: 'TikTok' },
+  { key: 'youtube', label: 'YouTube Shorts' },
+];
+
+/** The first-run answers, editable: where you post and your weekly goal. */
+function PostingPrefs({ prefs, onSaved }: { prefs: UserPreferences; onSaved: () => void }) {
+  const toast = useToast();
+  async function save(patch: Partial<Pick<UserPreferences, 'platforms' | 'postsPerWeek'>>) {
+    await api.savePreferences(patch);
+    onSaved();
+    toast.success('Saved');
+  }
+  return (
+    <>
+      <Row title="Where you post" description="I mention when an edit also works for these apps.">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Where you post">
+          {PLATFORM_OPTS.map((p) => {
+            const on = prefs.platforms.includes(p.key);
+            return (
+              <button
+                key={p.key}
+                aria-pressed={on}
+                onClick={() => void save({ platforms: on ? prefs.platforms.filter((x) => x !== p.key) : [...prefs.platforms, p.key] })}
+                className={cn('h-9 rounded-lg border px-3 text-xs font-semibold transition', on ? 'border-lavender-400 bg-lavender-50 text-lavender-800' : 'border-line text-muted hover:text-charcoal')}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      </Row>
+      <Row title="Weekly posting goal" description="Shown on your dashboard next to how many ideas you’ve planned.">
+        <Select aria-label="Weekly posting goal" value={prefs.postsPerWeek ?? ''} onChange={(e) => void save({ postsPerWeek: e.target.value ? Number(e.target.value) : null })}>
+          <option value="">No goal</option>
+          {[1, 2, 3, 4, 5, 7].map((n) => (
+            <option key={n} value={n}>
+              {n}× a week
+            </option>
+          ))}
+        </Select>
+      </Row>
+    </>
   );
 }
 
@@ -181,6 +230,12 @@ export function SettingsPage() {
               </Row>
             ))}
           </Section>
+
+          {me?.preferences && (
+            <Section id="posting" title="Posting" description="Your answers from the welcome questions. They set defaults; nothing is posted for you.">
+              <PostingPrefs prefs={me.preferences} onSaved={() => void refresh()} />
+            </Section>
+          )}
 
           <Section
             id="ai"

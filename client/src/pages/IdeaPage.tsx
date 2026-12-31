@@ -6,6 +6,8 @@ import { MediaDetailModal, MediaThumb } from '../components/media';
 import { RecipeTimeline, ReelPreview } from '../components/ReelPreview';
 import { ClipTrim, EditableCopy, HookVariants } from '../components/ideaEditing';
 import { ScoreBand, ScoreReasons } from '../components/score';
+import { FirstIdeaBanner, HandOffCard } from '../components/handoff';
+import { useAuth } from '../components/Auth';
 import { Menu, useToast } from '../components/overlay';
 import { MockExplainer } from '../components/mock';
 import { Button, Card, cn, ErrorNote, IconButton, PageHeader, Pill, ProgressBar, Skeleton, TrendKindBadge } from '../components/ui';
@@ -102,6 +104,7 @@ function RecipeSummary({ recipe }: { recipe: Recipe }) {
 
 export function IdeaPage() {
   const toast = useToast();
+  const { me } = useAuth();
   const { ideaId = '' } = useParams();
   const { data, setData, error, loading, reload } = useLoad(() => api.getIdea(ideaId), [ideaId]);
   const [activeClip, setActiveClip] = useState(0);
@@ -205,6 +208,7 @@ export function IdeaPage() {
         }
       />
 
+      <FirstIdeaBanner />
       {idea.status !== 'dismissed' && (
         <div className="-mt-2 mb-8 flex flex-wrap items-center gap-3">
           <StatusStepper status={idea.status} onChange={(s) => update({ status: s }, `Moved to ${s === 'completed' ? 'Posted' : label(s)}`)} />
@@ -318,7 +322,7 @@ export function IdeaPage() {
         </div>
 
         <div className="space-y-6 lg:col-span-5">
-          <div className="space-y-6 lg:sticky lg:top-8">
+          <div className="space-y-6">
             <Card>
               <p className="text-sm leading-relaxed text-ink-soft">{idea.concept}</p>
               {idea.trendTitle && <p className="mt-2 text-xs text-muted">Format: {idea.trendTitle}</p>}
@@ -391,6 +395,8 @@ export function IdeaPage() {
                 )}
               </div>
             </Card>
+
+            <HandOffCard idea={idea} preferences={me?.preferences} />
 
             <Card>
               <div className="flex flex-wrap items-start justify-between gap-3">

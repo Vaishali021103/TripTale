@@ -13,6 +13,7 @@ import {
   MapPin,
   MoreHorizontal,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
@@ -23,7 +24,8 @@ import { MediaDetailModal, MediaThumb } from '../components/media';
 import { Menu, useConfirm, useToast } from '../components/overlay';
 import { Alert, Button, ButtonLink, Card, cn, EmptyState, ErrorNote, IconButton, PageHeader, Pill, ProgressBar, Segmented, SectionHeader, Skeleton, Tabs } from '../components/ui';
 import { ApiError, api, googleAuthUrl } from '../lib/api';
-import { dateRange, plural, timeAgo, ts } from '../lib/format';
+import { dateRange, label, plural, timeAgo, ts } from '../lib/format';
+import { QrCode } from '../components/qr';
 import { useInterval, useLoad } from '../lib/hooks';
 import type { MediaItem, MediaSource, ProcessingEvent, Trip, TripStats } from '../lib/types';
 
@@ -116,6 +118,10 @@ function GooglePhotosPanel({ trip, albumMessage, onImported }: { trip: Trip; alb
       <p className="mt-4 text-sm leading-relaxed text-muted">
         {albumMessage ?? 'I’ll open Google Photos in a new tab. Open your trip album there and select the photos and videos you want me to look at.'}
       </p>
+      <p className="mt-2 flex items-start gap-1.5 text-xs font-medium leading-relaxed text-charcoal">
+        <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
+        You choose specific photos; TripTale never sees the rest of your library.
+      </p>
       {trip.albumUrl && (
         <a href={trip.albumUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex w-fit items-center gap-1 text-xs font-semibold text-lavender-700 hover:underline">
           Open your album link <ExternalLink className="h-3 w-3" />
@@ -138,31 +144,45 @@ function GooglePhotosPanel({ trip, albumMessage, onImported }: { trip: Trip; alb
             Needs <code className="text-xs">GOOGLE_CLIENT_ID</code> and <code className="text-xs">GOOGLE_CLIENT_SECRET</code>. You can upload files instead.
           </Alert>
         ) : waiting ? (
-          <Alert
-            tone="info"
-            icon={<Loader2 className="h-4 w-4 animate-spin text-lavender-600" />}
-            title="Waiting for your selection"
-            action={
-              <div className="flex gap-1">
-                {pickerUri && (
-                  <a href={pickerUri} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-semibold text-lavender-700 hover:bg-lavender-100">
-                    Reopen
-                  </a>
-                )}
-                <Button size="sm" variant="ghost" onClick={cancel}>
-                  Cancel
-                </Button>
+          <div className="rounded-xl border border-lavender-200 bg-lavender-50/60 p-4" role="status">
+            <p className="flex items-center gap-2 text-sm font-semibold text-charcoal">
+              <Loader2 className="h-4 w-4 animate-spin text-lavender-600 motion-reduce:animate-none" aria-hidden /> Finish selecting in Google Photos…
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-muted">Tap “Done” there and I’ll pick up your selection automatically. You can keep this tab open or come back later.</p>
+            {pickerUri && (
+              <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
+                <QrCode value={pickerUri} size={132} label="QR code to open the Google Photos picker on your phone" className="hidden sm:block" />
+                <div className="text-xs leading-relaxed text-muted">
+                  <p className="hidden font-semibold text-charcoal sm:block">Photos on your phone?</p>
+                  <p className="hidden sm:block">Scan this with your phone’s camera to choose them there. This page updates when you’re done.</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <a href={pickerUri} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1 rounded-lg border border-line bg-surface px-3 text-xs font-semibold text-lavender-700 hover:bg-lavender-50">
+                      Reopen Google Photos <ExternalLink className="h-3 w-3" aria-hidden />
+                    </a>
+                    <Button size="sm" variant="ghost" onClick={cancel}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
               </div>
-            }
-          >
-            Click “Done” in Google Photos when you’re finished.
-          </Alert>
+            )}
+          </div>
         ) : source?.status === 'importing' || source?.status === 'imported' ? (
           <Alert tone="success" title="Got it">
             I’m importing your selection now. Progress is shown at the top.
           </Alert>
         ) : source?.status === 'expired' ? (
-          <Alert tone="warning">{source.error ?? 'That selection expired.'} Start a new one.</Alert>
+          <Alert
+            tone="warning"
+            title="That selection window closed"
+            action={
+              <Button size="sm" variant="secondary" icon={<RefreshCw />} onClick={startPicker} loading={busy}>
+                Start again
+              </Button>
+            }
+          >
+            Google gives each selection a time limit. Nothing was imported; start a new one when you’re ready.
+          </Alert>
         ) : null}
         {justConnected && granted && !source && <Alert tone="success">Google Photos connected. Now select your trip’s photos and videos.</Alert>}
       </div>
@@ -176,14 +196,14 @@ function GooglePhotosPanel({ trip, albumMessage, onImported }: { trip: Trip; alb
               </Button>
             ) : (
               <a href={connectHref} className="inline-flex h-10 items-center gap-2 rounded-xl bg-charcoal px-4 text-sm font-semibold text-white shadow-xs hover:bg-ink-soft">
-                {me?.google?.status === 'needs_reauth' || needsConnect ? 'Reconnect Google Photos' : 'Connect Google Photos'}
+                {me?.google?.status === 'needs_reauth' || needsConnect ? 'Reconnect Google Photos' : 'Choose from Google Photos'}
               </a>
             )}
           </>
         )}
         <p className="mt-4 flex items-start gap-1.5 text-xs leading-relaxed text-muted">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-faint" aria-hidden />
-          Since March 2025, Google no longer lets apps read albums from a share link. The Picker is the official way, and I only see what you select.
+          Google asks for permission only when you click, and only for the items you pick. Prefer not to? Upload files instead; it works the same.
         </p>
       </div>
     </Card>
@@ -309,7 +329,12 @@ function Step({ state, title, detail, last }: { state: StepState; title: string;
   );
 }
 
-function PipelineCard({ trip, stats, importing, onResume }: { trip: Trip; stats: TripStats; importing: boolean; onResume: () => void }) {
+type Found = { discoveries: Array<{ category: string; count: number }>; recentlyAnalyzed: Array<{ mediaId: string; mediaType: 'photo' | 'video'; filename: string }> };
+
+/** Ideas can start from a partial analysis once there's enough to work with. */
+const EARLY_IDEAS_MIN = 5;
+
+function PipelineCard({ trip, stats, importing, onResume, found }: { trip: Trip; stats: TripStats; importing: boolean; onResume: () => void; found: Found | null }) {
   const total = stats.photos + stats.videos + stats.failed;
   const processed = stats.ready + stats.failed;
   const analyzing = stats.analysisPending > 0;
@@ -319,12 +344,12 @@ function PipelineCard({ trip, stats, importing, onResume }: { trip: Trip; stats:
     { title: 'Import', detail: importing ? 'Importing selection…' : total ? plural(total, 'item') : 'Add media to start', state: importing ? 'active' : total ? 'done' : 'todo' },
     {
       title: 'Process',
-      detail: total ? `${processed}/${total} processed${stats.duplicates ? ` · ${stats.duplicates} duplicates` : ''}` : 'Thumbnails, previews, scenes',
+      detail: total ? `${processed.toLocaleString()} of ${total.toLocaleString()} processed${stats.duplicates ? ` · ${stats.duplicates} duplicates` : ''}` : 'Thumbnails, previews, scenes',
       state: !total ? 'todo' : stats.failed > 0 && processed === total ? 'error' : stats.processing > 0 ? 'active' : 'done',
     },
     {
       title: 'Analyze',
-      detail: stats.ready ? `${stats.analyzed}/${stats.ready} watched · ${plural(stats.segments, 'moment')}` : 'Scenes, moments, audio, crops',
+      detail: stats.ready ? `${stats.analyzed.toLocaleString()} of ${stats.ready.toLocaleString()} watched · ${plural(stats.segments, 'moment')}` : 'Scenes, moments, audio, crops',
       state: !stats.ready ? 'todo' : stats.analysisFailed > 0 && !analyzing ? 'error' : analyzing ? 'active' : 'done',
     },
     { title: 'Ideas', detail: trip.stats.ideas ? plural(trip.stats.ideas, 'idea') : stats.analyzed ? 'Ready to generate' : 'After analysis', state: trip.stats.ideas ? 'done' : 'todo' },
@@ -344,6 +369,11 @@ function PipelineCard({ trip, stats, importing, onResume }: { trip: Trip; stats:
               {hasIssues ? 'Retry failed' : 'Resume'}
             </Button>
           )}
+          {working && stats.analyzed >= EARLY_IDEAS_MIN && !trip.stats.ideas && (
+            <ButtonLink to={`/strategist?trip=${trip.id}`} size="sm" icon={<Sparkles />}>
+              Get ideas from the {stats.analyzed} analyzed so far
+            </ButtonLink>
+          )}
           {!working && stats.analyzed > 0 && (
             <ButtonLink to={`/strategist?trip=${trip.id}`} size="sm" icon={<Sparkles />}>
               {trip.stats.ideas ? 'See ideas' : 'Find content ideas'}
@@ -361,6 +391,28 @@ function PipelineCard({ trip, stats, importing, onResume }: { trip: Trip; stats:
           <Step key={s.title} {...s} last={i === steps.length - 1} />
         ))}
       </ol>
+      {found && found.discoveries.length > 0 && (working || !trip.stats.ideas) && (
+        <div className="flex flex-col gap-3 border-t border-line px-5 py-4 sm:flex-row sm:items-center sm:px-6">
+          <p className="text-sm text-charcoal" aria-live="polite">
+            <span className="font-semibold">Found so far: </span>
+            {found.discoveries.map((d, i) => (
+              <span key={d.category}>
+                {i > 0 && ' · '}
+                {d.count} {label(d.category).toLowerCase()}
+              </span>
+            ))}
+          </p>
+          {found.recentlyAnalyzed.length > 0 && (
+            <ul className="flex -space-x-2 sm:ml-auto" aria-label="Recently analyzed">
+              {found.recentlyAnalyzed.slice(0, 6).map((m) => (
+                <li key={m.mediaId} className="animate-fade-in">
+                  <MediaThumb mediaId={m.mediaId} mediaType={m.mediaType} alt={m.filename} className="h-10 w-10 rounded-lg ring-2 ring-surface" />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       {hasIssues && (
         <div className="flex flex-wrap gap-2 border-t border-line bg-red-50/40 px-5 py-3 text-xs sm:px-6">
           {stats.failed > 0 && <Pill tone="red">{stats.failed} failed to process</Pill>}
@@ -576,6 +628,10 @@ export function TripPage() {
   const [gridKey, setGridKey] = useState(0);
   const [openMedia, setOpenMedia] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey | null>(null);
+  const [found, setFound] = useState<Found | null>(null);
+  useEffect(() => {
+    api.progress(tripId).then(setFound).catch(() => undefined);
+  }, [tripId]);
   const importing = Boolean(data?.sources.some((s) => s.status === 'importing'));
   const working = Boolean(data && (data.trip.stats.processing > 0 || data.trip.stats.analysisPending > 0 || importing));
 
@@ -583,6 +639,7 @@ export function TripPage() {
     async () => {
       const p = await api.progress(tripId).catch(() => null);
       if (!p || !data) return;
+      setFound(p);
       setData({ ...data, trip: { ...data.trip, stats: p.stats }, sources: p.sources, events: p.events, latestRun: p.latestRun });
       setGridKey((k) => k + 1);
     },
@@ -672,6 +729,7 @@ export function TripPage() {
         trip={trip}
         stats={trip.stats}
         importing={importing}
+        found={found}
         onResume={async () => {
           const r = await api.resume(trip.id);
           toast.info('Resumed', `${r.queuedProcessing} to process, ${r.queuedAnalysis} to analyze.`);

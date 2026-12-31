@@ -145,10 +145,13 @@ export function Card({
   interactive?: boolean;
   as?: 'div' | 'section' | 'article' | 'li';
 }) {
+  // Without tailwind-merge, two background utilities fight on CSS order, so a caller's bg-* replaces ours
+  const ownBg = /(^|\s)bg-(?!opacity|clip|gradient)/.test(className);
   return (
     <Tag
       className={cn(
-        'rounded-2xl border border-line bg-surface shadow-xs',
+        'rounded-2xl border border-line shadow-xs',
+        !ownBg && 'bg-surface',
         interactive && 'transition-all duration-150 hover:-translate-y-px hover:border-line-strong hover:shadow-soft',
         pads[padding],
         className

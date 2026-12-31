@@ -21,6 +21,7 @@ import { api } from '../lib/api';
 import type { Health } from '../lib/types';
 import { useAuth } from './Auth';
 import { CommandPalette } from './CommandPalette';
+import { JobsDot, JobsIndicator, JobsProvider } from './jobs';
 import { Logo } from './Logo';
 import { Menu } from './overlay';
 import { Avatar, ButtonLink, cn, IconButton, Kbd } from './ui';
@@ -227,6 +228,7 @@ export function AppShell() {
         <ButtonLink to="/trips/new" size="sm" icon={<Plus />} className="w-full">
           New trip
         </ButtonLink>
+        <JobsIndicator />
       </div>
       <div className="scroll-thin mt-6 flex-1 overflow-y-auto px-3 pb-4">
         <Navigation isAdmin={isAdmin} onNavigate={() => setMobileOpen(false)} />
@@ -271,6 +273,7 @@ export function AppShell() {
   );
 
   return (
+    <JobsProvider>
     <div className="min-h-screen bg-canvas">
       <a href="#main" className="sr-only z-[90] rounded-lg bg-charcoal px-4 py-2 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-4 focus:top-4">
         Skip to content
@@ -283,6 +286,7 @@ export function AppShell() {
           <Logo size={28} />
         </Link>
         <div className="flex items-center gap-1">
+          <JobsDot />
           <IconButton label="Search" onClick={() => setPaletteOpen(true)}>
             <Search />
           </IconButton>
@@ -313,5 +317,6 @@ export function AppShell() {
       <BottomTabs onMore={() => setMobileOpen(true)} moreOpen={mobileOpen} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} isAdmin={isAdmin} />
     </div>
+    </JobsProvider>
   );
 }

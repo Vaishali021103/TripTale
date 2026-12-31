@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { Columns3, LayoutGrid, Lightbulb, Search, Sparkles, X } from 'lucide-react';
+import { Columns3, LayoutGrid, Lightbulb, Loader2, Search, Sparkles, X } from 'lucide-react';
+import { useJobs } from '../components/jobs';
 import { IdeaBoard } from '../components/IdeaBoard';
 import { IdeaCard } from '../components/ideas';
 import { useToast } from '../components/overlay';
 import { Button, ButtonLink, EmptyState, ErrorNote, PageHeader, Segmented, Skeleton, Tabs, inputClass, Select } from '../components/ui';
 import { api } from '../lib/api';
 import { IDEA_CATEGORY_LABELS, label, plural } from '../lib/format';
-import { useDebounced, useLoad } from '../lib/hooks';
+import { useDebounced, useLoad, useUrlState } from '../lib/hooks';
 import type { ContentIdea, IdeaStatus } from '../lib/types';
 
 type TabKey = 'active' | 'favorite' | 'saved' | 'planned' | 'completed' | 'dismissed';
@@ -15,17 +16,23 @@ const SOURCE_LABELS: Record<string, string> = { verified: 'Verified trend', ever
 
 export function IdeasPage() {
   const toast = useToast();
+  const { jobs } = useJobs();
+  const runs = (jobs?.runs ?? []).filter((r) => r.status === 'queued' || r.status === 'running');
+  const working = runs.length > 0 || (jobs?.trips.length ?? 0) > 0;
   const trips = useLoad(() => api.listTrips(), []);
   const [view, setView] = useState<View>(() => (localStorage.getItem('triptale.ideas.view') === 'board' ? 'board' : 'grid'));
   useEffect(() => localStorage.setItem('triptale.ideas.view', view), [view]);
-  const [tab, setTab] = useState<TabKey>('active');
-  const [tripId, setTripId] = useState('');
-  const [category, setCategory] = useState('');
-  const [format, setFormat] = useState('');
-  const [trendKind, setTrendKind] = useState('');
-  const [sort, setSort] = useState<'score' | 'recent'>('score');
-  const [q, setQ] = useState('');
+  // Filters live in the URL so Back, reloads and shared links keep them
+  const [tab, setTab] = useUrlState<TabKey>('tab', 'active');
+  const [tripId, setTripId] = useUrlState<string>('trip', '');
+  const [category, setCategory] = useUrlState<string>('category', '');
+  const [format, setFormat] = useUrlState<string>('format', '');
+  const [trendKind, setTrendKind] = useUrlState<string>('source', '');
+  const [sort, setSort] = useUrlState<'score' | 'recent'>('sort', 'score');
+  const [urlQ, setUrlQ] = useUrlState<string>('q', '');
+  const [q, setQ] = useState(urlQ);
   const dq = useDebounced(q);
+  useEffect(() => setUrlQ(dq), [dq, setUrlQ]);
 
   const { data, error, loading, reload, setData } = useLoad(
     () =>
@@ -40,6 +47,12 @@ export function IdeasPage() {
       }),
     [tab, tripId, category, format, dq, sort, view]
   );
+
+  // Pick up new ideas as soon as a strategist run finishes
+  useEffect(() => {
+    if (!runs.length) void reload(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runs.length]);
 
   const ideas = (data?.ideas ?? []).filter((i) => !trendKind || i.trendKind === trendKind);
   const filtersOn = [tripId, category, format, trendKind, q].filter(Boolean).length;
@@ -232,6 +245,16 @@ export function IdeasPage() {
               <Button variant="secondary" onClick={clearFilters}>
                 Clear filters
               </Button>
+            }
+          />
+        ) : tab === 'active' && working ? (
+          <EmptyState
+            icon={<Loader2 className="animate-spin motion-reduce:animate-none" />}
+            title={runs.length ? 'Writing your ideas…' : 'Still analyzing your footage'}
+            body={
+              runs.length
+                ? `Your strategist is working on ${runs.map((r) => r.tripName).join(', ')}. They’ll appear here, and I’ll let you know.`
+                : 'Ideas come once your photos and videos are analyzed. You can leave; I’ll keep working.'
             }
           />
         ) : (

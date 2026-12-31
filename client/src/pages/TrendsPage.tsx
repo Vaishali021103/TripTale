@@ -397,7 +397,25 @@ export function TrendsPage() {
                   ))}
                 </Grid>
               ) : (
-                <EmptyState compact icon={<Search />} title="No formats match" body={q ? `Nothing matches “${q}”.` : 'Try a different filter.'} />
+                <EmptyState
+                  compact
+                  icon={<Search />}
+                  title="No formats match"
+                  body={q ? `Nothing matches “${q}”.` : onlyMakeable ? 'Your footage doesn’t fully cover any format with these filters yet.' : 'Try a different filter.'}
+                  action={
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setQ('');
+                        setFormat('');
+                        setOnlyMakeable(false);
+                      }}
+                    >
+                      Clear filters
+                    </Button>
+                  }
+                />
               )}
             </section>
           )}
