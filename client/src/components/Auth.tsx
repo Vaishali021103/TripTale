@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { Navigate, useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { MeResponse } from '../lib/types';
-import { Spinner } from './ui';
+import { Logo } from './Logo';
 
 interface AuthState {
   me: MeResponse | null;
@@ -41,7 +41,16 @@ export const useAuth = () => useContext(AuthContext);
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <Spinner />;
+  if (loading)
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4" role="status" aria-live="polite">
+        <Logo size={40} withText={false} />
+        <div className="h-1 w-32 overflow-hidden rounded-full bg-stone-200">
+          <div className="h-full w-1/3 animate-[shimmer_1.1s_ease-in-out_infinite] rounded-full bg-lavender-500" style={{ transform: 'translateX(-100%)' }} />
+        </div>
+        <span className="sr-only">Loading your workspace…</span>
+      </div>
+    );
   if (!me?.user) return <Navigate to={`/login?returnTo=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   return <>{children}</>;
 }

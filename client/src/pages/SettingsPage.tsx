@@ -1,28 +1,84 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Cpu, Database, Link2, ShieldAlert } from 'lucide-react';
+import { Cpu, Database, Image as ImageIcon, Link2, ShieldAlert, Trash2, User } from 'lucide-react';
 import { useAuth } from '../components/Auth';
-import { Button, Card, ErrorNote, PageHeader, Pill, ProgressBar, Spinner, inputClass } from '../components/ui';
+import { Dialog, useConfirm, useToast } from '../components/overlay';
+import { Avatar, Button, Card, cn, ErrorNote, Field, PageHeader, Pill, ProgressBar, Skeleton, inputClass } from '../components/ui';
 import { api, googleAuthUrl } from '../lib/api';
 import { label } from '../lib/format';
 import { useLoad } from '../lib/hooks';
 
+const SECTIONS = [
+  { id: 'account', label: 'Account', icon: <User /> },
+  { id: 'connections', label: 'Connections', icon: <Link2 /> },
+  { id: 'ai', label: 'AI usage & budget', icon: <Cpu /> },
+  { id: 'data', label: 'Data & privacy', icon: <Database /> },
+];
+
+function Section({ id, title, description, children }: { id: string; title: string; description: ReactNode; children: ReactNode }) {
+  return (
+    <section id={id} aria-labelledby={`${id}-h`} className="scroll-mt-24">
+      <Card padding="none">
+        <div className="border-b border-line px-6 py-5">
+          <h2 id={`${id}-h`} className="text-[15px] font-semibold text-charcoal">
+            {title}
+          </h2>
+          <p className="mt-0.5 text-sm text-muted">{description}</p>
+        </div>
+        <div className="divide-y divide-line">{children}</div>
+      </Card>
+    </section>
+  );
+}
+
+function Row({ title, description, children }: { title: ReactNode; description?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-charcoal">{title}</div>
+        {description && <div className="mt-0.5 text-[13px] leading-relaxed text-muted">{description}</div>}
+      </div>
+      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const { me, refresh } = useAuth();
   const navigate = useNavigate();
+  const confirm = useConfirm();
+  const toast = useToast();
   const { data, error, loading, reload } = useLoad(() => api.settings(), []);
   const [budget, setBudget] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [typed, setTyped] = useState('');
 
-  if (loading && !data) return <Spinner />;
+  if (loading && !data)
+    return (
+      <div role="status" aria-label="Loading settings">
+        <Skeleton className="h-8 w-40" />
+        <div className="mt-8 space-y-6">
+          <Skeleton className="h-40 rounded-2xl" />
+          <Skeleton className="h-64 rounded-2xl" />
+        </div>
+      </div>
+    );
   if (error || !data) return <ErrorNote message={error ?? 'Failed to load'} onRetry={() => reload()} />;
 
   async function disconnect() {
-    if (!window.confirm('Disconnect Google? I’ll revoke TripTale’s access at Google and delete the stored tokens. Imported media stays until you delete it.')) return;
+    const ok = await confirm({
+      title: 'Disconnect Google?',
+      body: 'I’ll revoke TripTale’s access at Google and delete the stored tokens. Imported media stays until you delete it.',
+      confirmLabel: 'Disconnect',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy('google');
     await api.disconnectGoogle();
     await Promise.all([reload(true), refresh()]);
     setBusy(null);
+    toast.success('Google disconnected');
   }
   async function saveBudget() {
     setBusy('budget');
@@ -30,10 +86,9 @@ export function SettingsPage() {
     setBudget('');
     await reload(true);
     setBusy(null);
+    toast.success(budget === '' ? 'Budget reset to the default' : 'Daily budget saved');
   }
   async function deleteAll() {
-    const typed = window.prompt('This permanently deletes your account, every trip, all imported media, analysis and ideas. Type DELETE to confirm.');
-    if (typed !== 'DELETE') return;
     setBusy('delete');
     await api.deleteAccount();
     await refresh();
@@ -42,110 +97,194 @@ export function SettingsPage() {
 
   const used = data.usage.last24hTokens;
   const cap = data.usage.dailyBudgetTokens;
+  const user = me?.user;
 
   return (
     <>
-      <PageHeader eyebrow="Settings" title="Settings" />
-      <div className="space-y-6">
-        <Card>
-          <h2 className="flex items-center gap-2 font-semibold">
-            <Link2 className="h-4 w-4 text-lavender-600" /> Connections
-          </h2>
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-200 p-4">
-            <div>
-              <div className="font-medium">Google Photos</div>
-              <div className="text-sm text-muted">
-                {data.google.connected ? `Connected as ${data.google.email ?? 'your Google account'} · ${label(data.google.status)}` : 'Not connected'}
-              </div>
-              {data.google.connected && <div className="mt-1 text-xs text-muted">Access: only the photos & videos you pick in the Google Photos Picker.</div>}
-            </div>
-            {data.google.connected ? (
-              <Button variant="secondary" onClick={disconnect} loading={busy === 'google'}>
-                Disconnect
-              </Button>
-            ) : me?.auth.google ? (
-              <a href={googleAuthUrl('photos', '/settings')} className="rounded-full bg-charcoal px-4 py-2 text-sm font-semibold text-canvas">
-                Connect
-              </a>
-            ) : (
-              <Pill>Not configured on server</Pill>
-            )}
-          </div>
-          <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-            {data.trendSources.map((s) => (
-              <div key={s.id} className="flex items-center justify-between rounded-2xl border border-stone-200 p-3">
-                <span>{s.label}</span>
-                <Pill tone={s.available ? 'green' : 'stone'}>{s.available ? 'Configured' : 'Not configured'}</Pill>
-              </div>
+      <PageHeader title="Settings" subtitle="Manage connections, AI spending and your data." />
+      <div className="grid gap-8 lg:grid-cols-[200px_minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="hidden lg:block">
+          <ul className="sticky top-8 space-y-0.5">
+            {SECTIONS.map((s) => (
+              <li key={s.id}>
+                <a href={`#${s.id}`} className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-stone-900/[0.04] hover:text-charcoal [&_svg]:h-4 [&_svg]:w-4 [&_svg]:text-faint">
+                  {s.icon}
+                  {s.label}
+                </a>
+              </li>
             ))}
-          </div>
-        </Card>
+          </ul>
+        </nav>
 
-        <Card>
-          <h2 className="flex items-center gap-2 font-semibold">
-            <Cpu className="h-4 w-4 text-lavender-600" /> AI usage & budget
-          </h2>
-          <p className="mt-1 text-sm text-muted">
-            {data.ai.isMock ? 'Running the offline mock provider (no API key) — results are placeholders.' : `Using ${data.ai.provider} · ${data.ai.model} · embeddings ${data.ai.embeddingModel}.`} Each item is analyzed once and cached.
-          </p>
-          <div className="mt-4">
-            <div className="mb-1 flex justify-between text-xs text-muted">
-              <span>Tokens used in the last 24h</span>
-              <span>
-                {used.toLocaleString()} / {cap > 0 ? cap.toLocaleString() : 'unlimited'}
-              </span>
-            </div>
-            <ProgressBar value={used} max={cap > 0 ? cap : Math.max(used, 1)} tone="peach" />
-          </div>
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <input type="number" min={0} className={`${inputClass} w-48`} placeholder="Daily token budget" value={budget} onChange={(e) => setBudget(e.target.value)} />
-            <Button variant="secondary" onClick={saveBudget} loading={busy === 'budget'}>
-              {budget === '' ? 'Reset to default' : 'Save budget'}
-            </Button>
-          </div>
-          {data.usage.last30Days.length > 0 && (
-            <table className="mt-4 w-full text-sm">
-              <thead>
-                <tr className="text-left text-xs text-muted">
-                  <th className="py-1 font-medium">Operation (30 days)</th>
-                  <th className="py-1 text-right font-medium">Calls</th>
-                  <th className="py-1 text-right font-medium">Tokens</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.usage.last30Days.map((u) => (
-                  <tr key={u.operation} className="border-t border-stone-100">
-                    <td className="py-1.5">{label(u.operation)}</td>
-                    <td className="py-1.5 text-right">{u.calls.toLocaleString()}</td>
-                    <td className="py-1.5 text-right font-mono">{u.tokens.toLocaleString()}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          <p className="mt-3 text-xs text-muted">
-            Limits: up to {data.limits.maxAnalyzedItemsPerTrip.toLocaleString()} analyzed items per trip; videos are analyzed up to {Math.round(data.limits.videoMaxAnalysisSec / 60)} minutes each.
-          </p>
-        </Card>
+        <div className="min-w-0 space-y-6">
+          <Section id="account" title="Account" description="How you’re signed in.">
+            <Row
+              title={
+                <span className="flex items-center gap-3">
+                  <Avatar name={user?.name || user?.email || '?'} src={user?.avatarUrl} size={40} />
+                  <span>
+                    <span className="block font-semibold">{user?.name || 'Traveler'}</span>
+                    <span className="block text-[13px] font-normal text-muted">{user?.email}</span>
+                  </span>
+                </span>
+              }
+            >
+              {user?.role === 'admin' && <Pill tone="lavender">Admin</Pill>}
+            </Row>
+          </Section>
 
-        <Card>
-          <h2 className="flex items-center gap-2 font-semibold">
-            <Database className="h-4 w-4 text-lavender-600" /> Your data
-          </h2>
-          <p className="mt-1 text-sm text-muted">
-            I keep only thumbnails and low-resolution previews of your media (storage: {data.storage.driver}) so you can preview suggested clips. Originals are discarded after processing. Deleting a trip removes everything in it.
-          </p>
-          <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4">
-            <div className="flex items-center gap-2 font-medium text-red-800">
-              <ShieldAlert className="h-4 w-4" /> Delete my account and all data
+          <Section id="connections" title="Connections" description="Where your media and trend data come from.">
+            <Row
+              title={
+                <span className="flex items-center gap-2">
+                  <ImageIcon className="h-4 w-4 text-sky-600" aria-hidden /> Google Photos
+                </span>
+              }
+              description={
+                data.google.connected ? (
+                  <>
+                    Connected as {data.google.email ?? 'your Google account'} · {label(data.google.status)}. Access is limited to the photos and videos you pick in the Picker.
+                  </>
+                ) : (
+                  'Not connected. Connect to select trip media straight from Google Photos.'
+                )
+              }
+            >
+              {data.google.connected ? (
+                <Button variant="secondary" onClick={disconnect} loading={busy === 'google'}>
+                  Disconnect
+                </Button>
+              ) : me?.auth.google ? (
+                <a href={googleAuthUrl('photos', '/settings')} className="inline-flex h-10 items-center rounded-xl bg-charcoal px-4 text-sm font-semibold text-white shadow-xs hover:bg-ink-soft">
+                  Connect
+                </a>
+              ) : (
+                <Pill>Not configured on server</Pill>
+              )}
+            </Row>
+            {data.trendSources.map((s) => (
+              <Row key={s.id} title={s.label} description={s.available ? 'Available to your strategist.' : 'Not configured on this server.'}>
+                <Pill tone={s.available ? 'green' : 'stone'} dot>
+                  {s.available ? 'Configured' : 'Off'}
+                </Pill>
+              </Row>
+            ))}
+          </Section>
+
+          <Section
+            id="ai"
+            title="AI usage & budget"
+            description={data.ai.isMock ? 'Running the offline mock provider (no API key): results are placeholders.' : `Using ${data.ai.provider} · ${data.ai.model} · embeddings ${data.ai.embeddingModel}. Each item is analyzed once and cached.`}
+          >
+            <div className="px-6 py-5">
+              <div className="mb-2 flex items-baseline justify-between text-sm">
+                <span className="font-medium text-charcoal">Tokens used in the last 24 hours</span>
+                <span className="tabular text-muted">
+                  {used.toLocaleString()} / {cap > 0 ? cap.toLocaleString() : 'unlimited'}
+                </span>
+              </div>
+              <ProgressBar value={used} max={cap > 0 ? cap : Math.max(used, 1)} tone={cap > 0 && used / cap > 0.85 ? 'red' : 'lavender'} label="Daily token usage" />
             </div>
-            <p className="mt-1 text-sm text-red-800/80">Revokes Google access and permanently deletes every trip, preview, analysis, idea and trend you added.</p>
-            <Button variant="danger" className="mt-3" onClick={deleteAll} loading={busy === 'delete'}>
-              Delete everything
-            </Button>
-          </div>
-        </Card>
+            <div className="px-6 py-5">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveBudget();
+                }}
+                className="flex flex-col gap-3 sm:flex-row sm:items-end"
+              >
+                <Field label="Daily token budget" hint="Leave empty to use the server default." className="sm:w-64">
+                  <input type="number" min={0} step={1000} className={inputClass} placeholder={cap > 0 ? cap.toLocaleString() : 'Unlimited'} value={budget} onChange={(e) => setBudget(e.target.value)} />
+                </Field>
+                <Button type="submit" variant="secondary" loading={busy === 'budget'} className="sm:mb-[26px]">
+                  {budget === '' ? 'Reset to default' : 'Save budget'}
+                </Button>
+              </form>
+            </div>
+            {data.usage.last30Days.length > 0 && (
+              <div className="overflow-x-auto px-6 py-5">
+                <table className="w-full text-sm">
+                  <caption className="mb-2 text-left text-xs font-semibold uppercase tracking-wider text-faint">Last 30 days</caption>
+                  <thead>
+                    <tr className="text-left text-xs text-muted">
+                      <th scope="col" className="pb-2 font-medium">
+                        Operation
+                      </th>
+                      <th scope="col" className="pb-2 text-right font-medium">
+                        Calls
+                      </th>
+                      <th scope="col" className="pb-2 text-right font-medium">
+                        Tokens
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {data.usage.last30Days.map((u) => (
+                      <tr key={u.operation}>
+                        <td className="py-2 text-charcoal">{label(u.operation)}</td>
+                        <td className="tabular py-2 text-right text-muted">{u.calls.toLocaleString()}</td>
+                        <td className="tabular py-2 text-right font-medium text-charcoal">{u.tokens.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <Row
+              title="Limits"
+              description={`Up to ${data.limits.maxAnalyzedItemsPerTrip.toLocaleString()} analyzed items per trip; videos are analyzed up to ${Math.round(data.limits.videoMaxAnalysisSec / 60)} minutes each.`}
+            />
+          </Section>
+
+          <Section id="data" title="Data & privacy" description="What I keep, and how to remove it.">
+            <Row
+              title="Stored media"
+              description={`Only thumbnails and low-resolution previews are kept (storage: ${data.storage.driver}) so you can preview suggested clips. Originals are discarded after processing. Deleting a trip removes everything in it.`}
+            />
+            <div className={cn('flex flex-col gap-3 bg-red-50/50 px-6 py-5 sm:flex-row sm:items-center sm:justify-between')}>
+              <div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-red-800">
+                  <ShieldAlert className="h-4 w-4" aria-hidden /> Delete account
+                </div>
+                <p className="mt-0.5 text-[13px] text-red-800/80">Revokes Google access and permanently deletes every trip, preview, analysis, idea and trend you added.</p>
+              </div>
+              <Button variant="danger" icon={<Trash2 />} onClick={() => setDeleteOpen(true)}>
+                Delete everything
+              </Button>
+            </div>
+          </Section>
+        </div>
       </div>
+
+      <Dialog
+        open={deleteOpen}
+        onClose={() => {
+          setDeleteOpen(false);
+          setTyped('');
+        }}
+        title="Delete your account?"
+        description="This can’t be undone."
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <button
+              disabled={typed !== 'DELETE' || busy === 'delete'}
+              onClick={deleteAll}
+              className="inline-flex h-10 items-center rounded-xl bg-red-600 px-4 text-sm font-semibold text-white shadow-xs hover:bg-red-700 disabled:opacity-40"
+            >
+              {busy === 'delete' ? 'Deleting…' : 'Delete account'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm leading-relaxed text-muted">Every trip, imported preview, analysis, idea and suggested trend will be permanently deleted, and Google access is revoked.</p>
+        <Field label="Type DELETE to confirm" className="mt-4">
+          <input data-autofocus className={inputClass} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" aria-label="Type DELETE to confirm" />
+        </Field>
+      </Dialog>
     </>
   );
 }

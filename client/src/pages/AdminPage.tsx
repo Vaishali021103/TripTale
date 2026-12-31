@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Navigate } from 'react-router-dom';
-import { AlertTriangle, Archive, CheckCircle2, ExternalLink, Music, Plus, Radar, RefreshCw, Send, ShieldCheck, Sparkles, Telescope, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Archive, ExternalLink, Inbox, Music, Plus, Radar, RefreshCw, Search, Send, ShieldCheck, Sparkles, Telescope, Trash2, TrendingUp, X } from 'lucide-react';
 import { useAuth } from '../components/Auth';
-import { Button, Card, EmptyState, ErrorNote, Field, PageHeader, Pill, ProgressBar, Spinner, TrendKindBadge, inputClass } from '../components/ui';
+import { Sheet, useConfirm, useToast } from '../components/overlay';
+import { Alert, Button, Card, EmptyState, ErrorNote, Field, IconButton, PageHeader, Pill, ProgressBar, Segmented, Select, Spinner, Stat, Tabs, TrendKindBadge, inputClass } from '../components/ui';
 import { api } from '../lib/api';
 import { label, timeAgo } from '../lib/format';
 import { useLoad } from '../lib/hooks';
@@ -76,12 +77,12 @@ const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 function RequirementsBuilder({ value, onChange }: { value: TrendRequirements; onChange: (r: TrendRequirements) => void }) {
   const set = (patch: Partial<TrendRequirements>) => onChange({ ...value, ...patch });
   return (
-    <div className="space-y-4 rounded-2xl border border-stone-200 p-4">
-      <div className="text-sm font-semibold">Footage this format needs</div>
+    <div className="space-y-4">
       <div className="flex flex-wrap gap-2 text-sm">
         {(['reel', 'carousel', 'story', 'post'] as const).map((f) => (
           <label key={f} className="flex items-center gap-1.5">
             <input
+              className="h-4 w-4 rounded accent-lavender-600"
               type="checkbox"
               checked={value.formats.includes(f)}
               onChange={(e) => set({ formats: e.target.checked ? [...value.formats, f] : value.formats.filter((x) => x !== f) })}
@@ -118,15 +119,15 @@ function RequirementsBuilder({ value, onChange }: { value: TrendRequirements; on
           </div>
         </Field>
         <Field label="Media">
-          <select className={inputClass} value={value.media} onChange={(e) => set({ media: e.target.value as TrendRequirements['media'] })}>
+          <Select value={value.media} onChange={(e) => set({ media: e.target.value as TrendRequirements['media'] })}>
             <option value="any">Photos & videos</option>
             <option value="photo">Photos only</option>
             <option value="video">Videos only</option>
-          </select>
+          </Select>
         </Field>
       </div>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={value.vertical} onChange={(e) => set({ vertical: e.target.checked })} />
+        <input className="h-4 w-4 rounded accent-lavender-600" type="checkbox" checked={value.vertical} onChange={(e) => set({ vertical: e.target.checked })} />
         Clips must survive a 9:16 crop (Reels / Stories)
       </label>
       <div>
@@ -134,8 +135,7 @@ function RequirementsBuilder({ value, onChange }: { value: TrendRequirements; on
         <div className="space-y-2">
           {value.needs.map((n, i) => (
             <div key={i} className="flex items-center gap-2">
-              <select
-                className={inputClass}
+              <Select
                 value={n.need}
                 onChange={(e) => set({ needs: value.needs.map((x, j) => (j === i ? { ...x, need: e.target.value as NeedKey } : x)) })}
               >
@@ -144,7 +144,7 @@ function RequirementsBuilder({ value, onChange }: { value: TrendRequirements; on
                     {NEED_LABELS[k]}
                   </option>
                 ))}
-              </select>
+              </Select>
               <input
                 type="number"
                 min={1}
@@ -154,15 +154,15 @@ function RequirementsBuilder({ value, onChange }: { value: TrendRequirements; on
                 onChange={(e) => set({ needs: value.needs.map((x, j) => (j === i ? { ...x, min: Number(e.target.value) } : x)) })}
                 aria-label="How many"
               />
-              <button onClick={() => set({ needs: value.needs.filter((_, j) => j !== i) })} className="rounded-lg p-2 text-muted hover:bg-stone-100" aria-label="Remove">
-                <X className="h-4 w-4" />
-              </button>
+              <IconButton label="Remove required shot" size="sm" onClick={() => set({ needs: value.needs.filter((_, j) => j !== i) })}>
+                <X />
+              </IconButton>
             </div>
           ))}
           {value.needs.length < 8 && (
-            <button onClick={() => set({ needs: [...value.needs, { need: 'landscape', min: 1 }] })} className="text-sm font-medium text-lavender-600">
-              + Add required shot
-            </button>
+            <Button variant="secondary" size="sm" icon={<Plus />} onClick={() => set({ needs: [...value.needs, { need: 'landscape', min: 1 }] })}>
+              Add required shot
+            </Button>
           )}
         </div>
       </div>
@@ -170,7 +170,21 @@ function RequirementsBuilder({ value, onChange }: { value: TrendRequirements; on
   );
 }
 
+function EditorSection({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="space-y-4 border-t border-line pt-6 first:border-0 first:pt-0">
+      <legend className="sr-only">{title}</legend>
+      <div>
+        <h3 className="text-sm font-semibold text-charcoal">{title}</h3>
+        {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
+      </div>
+      {children}
+    </fieldset>
+  );
+}
+
 function TrendEditor({ trend, onClose, onSaved }: { trend?: Trend; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
   const [d, setD] = useState<Draft>(toDraft(trend));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -198,6 +212,7 @@ function TrendEditor({ trend, onClose, onSaved }: { trend?: Trend; onClose: () =
     try {
       if (d.id) await api.admin.updateTrend(d.id, body);
       else await api.admin.createTrend(body);
+      toast.success(status === 'active' ? 'Trend published' : status === 'archived' ? 'Trend archived' : 'Trend saved');
       onSaved();
       onClose();
     } catch (e) {
@@ -208,106 +223,124 @@ function TrendEditor({ trend, onClose, onSaved }: { trend?: Trend; onClose: () =
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-charcoal/50 p-4 sm:p-8" onClick={onClose}>
-      <div className="w-full max-w-3xl space-y-4 rounded-3xl bg-canvas p-6 shadow-card" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold">{d.id ? 'Edit trend' : 'New trend'}</h2>
-          <button onClick={onClose} className="rounded-full p-2 hover:bg-stone-200" aria-label="Close">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-        {error && <ErrorNote message={error} />}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Kind">
-            <select className={inputClass} value={d.kind} onChange={(e) => set({ kind: e.target.value as Draft['kind'] })}>
-              <option value="verified">Verified current trend</option>
-              <option value="evergreen">Evergreen format</option>
-            </select>
-          </Field>
-          <Field label="Format">
-            <select className={inputClass} value={d.format} onChange={(e) => set({ format: e.target.value })}>
-              {['reel', 'carousel', 'story', 'post', 'series'].map((f) => (
-                <option key={f}>{f}</option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Category">
-            <input className={inputClass} value={d.category} onChange={(e) => set({ category: e.target.value })} />
-          </Field>
-        </div>
-        <Field label="Title">
-          <input className={inputClass} value={d.title} onChange={(e) => set({ title: e.target.value })} />
-        </Field>
-        <Field label="What is the format?">
-          <textarea rows={2} className={inputClass} value={d.description} onChange={(e) => set({ description: e.target.value })} />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Structure">
-            <textarea rows={2} className={inputClass} value={d.structure} onChange={(e) => set({ structure: e.target.value })} />
-          </Field>
-          <Field label="Hook examples (one per line)">
-            <textarea rows={2} className={inputClass} value={d.hookExamples} onChange={(e) => set({ hookExamples: e.target.value })} />
-          </Field>
-          <Field label="Pacing">
-            <input className={inputClass} placeholder="1s per clip, cut on the beat" value={d.pacing} onChange={(e) => set({ pacing: e.target.value })} />
-          </Field>
-          <Field label="On-screen text pattern">
-            <input className={inputClass} placeholder="POV line on the first clip" value={d.textPattern} onChange={(e) => set({ textPattern: e.target.value })} />
-          </Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-4">
-          <Field label="Audio">
-            <select className={inputClass} value={d.audioKind} onChange={(e) => set({ audioKind: e.target.value as Draft['audioKind'] })}>
-              <option value="none">None</option>
-              <option value="trending_sound">Trending sound</option>
-              <option value="vibe">Vibe only</option>
-            </select>
-          </Field>
-          {d.audioKind !== 'none' && (
-            <>
-              <Field label={d.audioKind === 'vibe' ? 'Vibe' : 'Sound title'}>
-                <input className={inputClass} value={d.audioTitle} onChange={(e) => set({ audioTitle: e.target.value })} />
-              </Field>
-              {d.audioKind === 'trending_sound' && (
-                <>
-                  <Field label="Artist">
-                    <input className={inputClass} value={d.audioArtist} onChange={(e) => set({ audioArtist: e.target.value })} />
-                  </Field>
-                  <Field label="Audio link">
-                    <input className={inputClass} value={d.audioUrl} onChange={(e) => set({ audioUrl: e.target.value })} />
-                  </Field>
-                </>
-              )}
-            </>
-          )}
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Source link">
-            <input className={inputClass} placeholder="https://www.instagram.com/reel/…" value={d.sourceUrl} onChange={(e) => set({ sourceUrl: e.target.value })} />
-          </Field>
-          <Field label="More example links (one per line)">
-            <textarea rows={2} className={inputClass} value={d.exampleUrls} onChange={(e) => set({ exampleUrls: e.target.value })} />
-          </Field>
-        </div>
-        <RequirementsBuilder value={d.requirements} onChange={(requirements) => set({ requirements })} />
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" onClick={() => save('archived')} loading={busy} icon={<Archive className="h-4 w-4" />}>
+    <Sheet
+      open
+      onClose={onClose}
+      width="max-w-3xl"
+      title={d.id ? 'Edit trend' : 'New trend'}
+      description={d.kind === 'verified' ? 'Publishing keeps a verified trend live for the configured number of days; re-verify to extend it.' : 'Evergreen formats stay live until archived.'}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => save('archived')} loading={busy} icon={<Archive />} className="mr-auto">
             Archive
           </Button>
           <Button variant="secondary" onClick={() => save(d.id ? undefined : 'draft')} loading={busy}>
-            Save {d.id ? '' : 'draft'}
+            {d.id ? 'Save changes' : 'Save draft'}
           </Button>
-          <Button onClick={() => save('active')} loading={busy} icon={<Send className="h-4 w-4" />}>
+          <Button onClick={() => save('active')} loading={busy} icon={<Send />}>
             Publish
           </Button>
-        </div>
-        {d.kind === 'verified' && <p className="text-right text-xs text-muted">Publishing a new verified trend keeps it live for the configured number of days; re-verify to extend it.</p>}
+        </>
+      }
+    >
+      <div className="space-y-6">
+        {error && <ErrorNote message={error} />}
+        <EditorSection title="Basics">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Kind">
+              <Select value={d.kind} onChange={(e) => set({ kind: e.target.value as Draft['kind'] })}>
+                <option value="verified">Verified current trend</option>
+                <option value="evergreen">Evergreen format</option>
+              </Select>
+            </Field>
+            <Field label="Format">
+              <Select value={d.format} onChange={(e) => set({ format: e.target.value })}>
+                {['reel', 'carousel', 'story', 'post', 'series'].map((f) => (
+                  <option key={f} value={f}>
+                    {label(f)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Category">
+              <input className={inputClass} value={d.category} onChange={(e) => set({ category: e.target.value })} />
+            </Field>
+          </div>
+          <Field label="Title" required>
+            <input className={inputClass} value={d.title} onChange={(e) => set({ title: e.target.value })} data-autofocus />
+          </Field>
+          <Field label="What is the format?" required hint="Describe it in your own words. Users see this.">
+            <textarea rows={3} className={inputClass} value={d.description} onChange={(e) => set({ description: e.target.value })} />
+          </Field>
+        </EditorSection>
+
+        <EditorSection title="How to make it">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Structure">
+              <textarea rows={2} className={inputClass} placeholder="Hook shot → 3 quick cuts → reveal" value={d.structure} onChange={(e) => set({ structure: e.target.value })} />
+            </Field>
+            <Field label="Hook examples" hint="One per line, paraphrased.">
+              <textarea rows={2} className={inputClass} value={d.hookExamples} onChange={(e) => set({ hookExamples: e.target.value })} />
+            </Field>
+            <Field label="Pacing">
+              <input className={inputClass} placeholder="1s per clip, cut on the beat" value={d.pacing} onChange={(e) => set({ pacing: e.target.value })} />
+            </Field>
+            <Field label="On-screen text pattern">
+              <input className={inputClass} placeholder="POV line on the first clip" value={d.textPattern} onChange={(e) => set({ textPattern: e.target.value })} />
+            </Field>
+          </div>
+        </EditorSection>
+
+        <EditorSection title="Audio" description="Only call a sound “trending” when you’ve seen it trending.">
+          <div className="grid gap-4 sm:grid-cols-4">
+            <Field label="Audio">
+              <Select value={d.audioKind} onChange={(e) => set({ audioKind: e.target.value as Draft['audioKind'] })}>
+                <option value="none">None</option>
+                <option value="trending_sound">Trending sound</option>
+                <option value="vibe">Vibe only</option>
+              </Select>
+            </Field>
+            {d.audioKind !== 'none' && (
+              <>
+                <Field label={d.audioKind === 'vibe' ? 'Vibe' : 'Sound title'}>
+                  <input className={inputClass} value={d.audioTitle} onChange={(e) => set({ audioTitle: e.target.value })} />
+                </Field>
+                {d.audioKind === 'trending_sound' && (
+                  <>
+                    <Field label="Artist">
+                      <input className={inputClass} value={d.audioArtist} onChange={(e) => set({ audioArtist: e.target.value })} />
+                    </Field>
+                    <Field label="Audio link">
+                      <input className={inputClass} value={d.audioUrl} onChange={(e) => set({ audioUrl: e.target.value })} />
+                    </Field>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        </EditorSection>
+
+        <EditorSection title="Sources">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Source link">
+              <input className={inputClass} placeholder="https://www.instagram.com/reel/…" value={d.sourceUrl} onChange={(e) => set({ sourceUrl: e.target.value })} />
+            </Field>
+            <Field label="More example links" hint="One per line.">
+              <textarea rows={2} className={inputClass} value={d.exampleUrls} onChange={(e) => set({ exampleUrls: e.target.value })} />
+            </Field>
+          </div>
+        </EditorSection>
+
+        <EditorSection title="Footage this format needs" description="Trips are matched against these requirements; only formats a trip can make are offered.">
+          <RequirementsBuilder value={d.requirements} onChange={(requirements) => set({ requirements })} />
+        </EditorSection>
       </div>
-    </div>
+    </Sheet>
   );
 }
 
 function LibraryTab() {
+  const toast = useToast();
   const [status, setStatus] = useState<'active' | 'draft' | 'archived'>('active');
   const [q, setQ] = useState('');
   const { data, error, loading, reload } = useLoad(() => api.admin.trends({ status, q: q || undefined }), [status, q]);
@@ -315,40 +348,47 @@ function LibraryTab() {
 
   return (
     <>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="flex gap-1 rounded-full border border-stone-200 bg-surface p-1 text-sm">
-          {(['active', 'draft', 'archived'] as const).map((s) => (
-            <button key={s} onClick={() => setStatus(s)} className={`rounded-full px-3.5 py-1.5 ${status === s ? 'bg-charcoal text-canvas' : 'text-muted'}`}>
-              {label(s)}
-            </button>
-          ))}
+      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <Segmented
+          label="Status"
+          value={status}
+          onChange={setStatus}
+          items={[
+            { key: 'active', label: 'Live' },
+            { key: 'draft', label: 'Drafts' },
+            { key: 'archived', label: 'Archived' },
+          ]}
+        />
+        <div className="relative sm:w-64">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden />
+          <input className={`${inputClass} pl-9`} placeholder="Search trends…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search trends" />
         </div>
-        <input className={`${inputClass} w-56 rounded-full`} placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button className="ml-auto" icon={<Plus className="h-4 w-4" />} onClick={() => setEditing('new')}>
+        <Button className="sm:ml-auto" icon={<Plus />} onClick={() => setEditing('new')}>
           New trend
         </Button>
       </div>
       {error && <ErrorNote message={error} onRetry={() => reload()} />}
       {loading && !data && <Spinner />}
       {data && data.length === 0 && <EmptyState icon={<ShieldCheck className="h-6 w-6" />} title={`No ${status} trends`} body="Create one, or turn a radar outlier into a draft." />}
-      <div className="space-y-2">
+      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-xs empty:hidden">
         {data?.map((t) => (
-          <div key={t.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-stone-200 bg-surface p-3">
+          <div key={t.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5 transition-colors hover:bg-stone-50/70">
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <TrendKindBadge kind={t.kind} freshness={t.status === 'active' ? t.freshness : undefined} />
-                <Pill>{t.format}</Pill>
-                {t.sourceProvider === 'creator_radar' && <Pill tone="lavender">from radar</Pill>}
+                <Pill>{label(t.format)}</Pill>
+                {t.sourceProvider === 'creator_radar' && <Pill tone="lavender">From radar</Pill>}
+                {t.sourceProvider === 'apify_scout' && <Pill tone="lavender">From scout</Pill>}
               </div>
-              <div className="mt-1 truncate font-medium">{t.title}</div>
+              <div className="mt-1.5 truncate text-sm font-semibold text-charcoal">{t.title}</div>
               <div className="truncate text-xs text-muted">{t.requirementsSummary ?? 'No requirements yet: add them before publishing so trips can be matched.'}</div>
             </div>
             {t.kind === 'verified' && t.status === 'active' && (
-              <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={() => api.admin.verifyTrend(t.id).then(() => reload(true))}>
+              <Button size="sm" variant="secondary" icon={<RefreshCw />} onClick={() => api.admin.verifyTrend(t.id).then(() => (toast.success('Re-verified', 'Its live window starts again today.'), reload(true)))}>
                 Still trending
               </Button>
             )}
-            <Button variant="ghost" onClick={() => setEditing(t)}>
+            <Button size="sm" variant="secondary" onClick={() => setEditing(t)}>
               Edit
             </Button>
           </div>
@@ -360,18 +400,20 @@ function LibraryTab() {
 }
 
 function SuggestionsTab() {
+  const toast = useToast();
+  const confirm = useConfirm();
   const { data, error, reload } = useLoad(() => api.admin.trends({ status: 'suggested' }), []);
   const [editing, setEditing] = useState<Trend | null>(null);
   if (error) return <ErrorNote message={error} onRetry={() => reload()} />;
   if (!data) return <Spinner />;
-  if (!data.length) return <EmptyState icon={<CheckCircle2 className="h-6 w-6" />} title="No suggestions waiting" body="User-suggested trends show up here for review." />;
+  if (!data.length) return <EmptyState icon={<Inbox />} title="Inbox zero" body="User-suggested trends show up here for review." />;
   return (
-    <div className="space-y-2">
+    <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-xs">
       {data.map((t) => (
-        <div key={t.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-stone-200 bg-surface p-3">
+        <div key={t.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5">
           <div className="min-w-0 flex-1">
-            <div className="font-medium">{t.title}</div>
-            <div className="text-xs text-muted">
+            <div className="text-sm font-semibold text-charcoal">{t.title}</div>
+            <div className="mt-0.5 text-xs text-muted">
               {t.description} · suggested {timeAgo(t.discoveredAt)}
             </div>
             {t.sourceUrl && (
@@ -381,6 +423,7 @@ function SuggestionsTab() {
             )}
           </div>
           <Button
+            size="sm"
             onClick={async () => {
               setEditing(await api.admin.adoptTrend(t.id));
               void reload(true);
@@ -388,7 +431,17 @@ function SuggestionsTab() {
           >
             Adopt as draft
           </Button>
-          <Button variant="ghost" icon={<Trash2 className="h-4 w-4" />} onClick={() => api.admin.updateTrend(t.id, { status: 'archived' }).then(() => reload(true))}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Trash2 />}
+            onClick={async () => {
+              if (!(await confirm({ title: 'Reject this suggestion?', body: 'It will be archived and removed from the queue.', confirmLabel: 'Reject', danger: true }))) return;
+              await api.admin.updateTrend(t.id, { status: 'archived' });
+              toast.success('Suggestion rejected');
+              void reload(true);
+            }}
+          >
             Reject
           </Button>
         </div>
@@ -399,6 +452,8 @@ function SuggestionsTab() {
 }
 
 function RadarTab() {
+  const toast = useToast();
+  const confirm = useConfirm();
   const creators = useLoad(() => api.admin.creators(), []);
   const queue = useLoad(() => api.admin.queue('new'), []);
   const [username, setUsername] = useState('');
@@ -423,15 +478,17 @@ function RadarTab() {
   return (
     <div className="space-y-6">
       {creators.data && !configured && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-          <b>The radar isn’t connected yet.</b> Set <code>INSTAGRAM_GRAPH_ACCESS_TOKEN</code> and <code>INSTAGRAM_BUSINESS_ACCOUNT_ID</code> (from a Meta app in
-          development mode where you have a role). You can already add creators to watch.
-        </div>
+        <Alert tone="warning" title="The radar isn’t connected yet">
+          Set <code className="text-xs">INSTAGRAM_GRAPH_ACCESS_TOKEN</code> and <code className="text-xs">INSTAGRAM_BUSINESS_ACCOUNT_ID</code> (from a Meta app in development mode where you have a role). You can already add creators to watch.
+        </Alert>
       )}
       {error && <ErrorNote message={error} />}
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-semibold">Creators you watch</h2>
+          <div>
+            <h2 className="text-[15px] font-semibold text-charcoal">Creators you watch</h2>
+            <p className="mt-0.5 text-sm text-muted">Their recent posts are compared with their own median to find outliers.</p>
+          </div>
           <div className="flex gap-2">
             <Button
               variant="secondary"
@@ -442,6 +499,7 @@ function RadarTab() {
                 act('scan', async () => {
                   const r = await api.admin.scan();
                   setScanMsg(`Scanned ${r.scanned} creator(s)${r.failed ? `, ${r.failed} failed` : ''}; ${r.outliers} outlier(s) found.`);
+                  toast.success('Radar scan finished', `${r.outliers} outlier(s) found`);
                   await Promise.all([creators.reload(true), queue.reload(true)]);
                 })
               }
@@ -467,9 +525,9 @@ function RadarTab() {
             Add
           </Button>
         </form>
-        <div className="mt-4 divide-y divide-stone-100">
+        <div className="mt-4 divide-y divide-line">
           {creators.data?.creators.map((c) => (
-            <div key={c.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
+            <div key={c.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
               <a href={`https://www.instagram.com/${c.username}/`} target="_blank" rel="noreferrer" className="font-medium hover:text-lavender-600">
                 @{c.username}
               </a>
@@ -480,12 +538,19 @@ function RadarTab() {
               </span>
               {c.lastError && <Pill tone="red" title={c.lastError}>error</Pill>}
               <div className="ml-auto flex gap-1">
-                <button onClick={() => act(`t-${c.id}`, () => api.admin.setCreatorActive(c.id, !c.active).then(() => creators.reload(true)))} className="rounded-lg px-2 py-1 text-xs text-muted hover:bg-stone-100">
+                <button onClick={() => act(`t-${c.id}`, () => api.admin.setCreatorActive(c.id, !c.active).then(() => creators.reload(true)))} className="h-8 rounded-lg px-2.5 text-xs font-semibold text-muted hover:bg-stone-100 hover:text-charcoal">
                   {c.active ? 'Pause' : 'Resume'}
                 </button>
-                <button onClick={() => window.confirm(`Stop watching @${c.username}?`) && act(`r-${c.id}`, () => api.admin.removeCreator(c.id).then(() => creators.reload(true)))} className="rounded-lg p-1 text-muted hover:bg-stone-100" aria-label="Remove">
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <IconButton
+                  label={`Stop watching @${c.username}`}
+                  size="sm"
+                  onClick={async () => {
+                    if (await confirm({ title: `Stop watching @${c.username}?`, body: 'Their outliers already in the queue stay until you handle them.', confirmLabel: 'Remove', danger: true }))
+                      void act(`r-${c.id}`, () => api.admin.removeCreator(c.id).then(() => creators.reload(true)));
+                  }}
+                >
+                  <Trash2 />
+                </IconButton>
               </div>
             </div>
           ))}
@@ -493,9 +558,9 @@ function RadarTab() {
       </Card>
 
       <section>
-        <h2 className="mb-1 text-lg font-semibold">Outliers to review</h2>
+        <h2 className="mb-1 text-[17px] font-semibold text-charcoal">Outliers to review</h2>
         <p className="mb-4 text-sm text-muted">Posts performing far above their creator’s own median. Turn the format into a draft trend, or dismiss it.</p>
-        {queue.data && queue.data.length === 0 && <EmptyState icon={<Radar className="h-6 w-6" />} title="Nothing to review" body="Outliers appear here after a scan." />}
+        {queue.data && queue.data.length === 0 && <EmptyState icon={<Radar />} title="Nothing to review" body="Outliers appear here after a scan." />}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {queue.data?.map((p: RadarPost) => (
             <Card key={p.id} className="flex flex-col p-4">
@@ -595,15 +660,12 @@ function ScoutTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-        <p>
-          <b>Admin-only, third-party data.</b> The scout reads public Instagram data collected by Apify actors, which is against Instagram’s terms.
-          Nothing here is shown to users: they only see trends you rewrite in your own words and publish. Scouted Reels are deleted after {st?.retentionDays ?? 60} days.
-        </p>
-      </div>
+      <Alert tone="warning" title="Admin-only, third-party data">
+        The scout reads public Instagram data collected by Apify actors, which is against Instagram’s terms. Nothing here is shown to users: they only see trends you rewrite in your own words and publish.
+        Scouted Reels are deleted after {st?.retentionDays ?? 60} days.
+      </Alert>
       {st && !st.configured && (
-        <div className="rounded-2xl border border-stone-200 bg-surface p-4 text-sm">
+        <div className="rounded-xl border border-line bg-surface px-4 py-3 text-sm">
           <b>The scout is off.</b> Set {st.missing.map((m, i) => <span key={m}>{i > 0 && ' and '}<code>{m === 'SCOUT_ENABLED' ? 'SCOUT_ENABLED=true' : m}</code></span>)} to run scans. Data
           collected earlier stays browsable until it expires.
         </div>
@@ -612,9 +674,9 @@ function ScoutTab() {
       {st?.health
         .filter((h) => h.state === 'degraded' || h.state === 'failing')
         .map((h) => (
-          <div key={h.kind} className="flex gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
+          <div key={h.kind} role="alert" className="flex gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" aria-hidden />
+            <p className="leading-relaxed">
               <b>
                 {SCOUT_KIND_LABEL[h.kind]} actor {h.state === 'failing' ? 'is failing' : 'looks broken'}
               </b>{' '}
@@ -703,7 +765,7 @@ function ScoutTab() {
 
       <section>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Suggested formats</h2>
+          <h2 className="text-[17px] font-semibold text-charcoal">Suggested formats</h2>
           <Button
             variant="secondary"
             icon={<Sparkles className="h-4 w-4" />}
@@ -771,10 +833,10 @@ function ScoutTab() {
       </section>
 
       <section>
-        <h2 className="mb-1 text-lg font-semibold">Viral travel Reels</h2>
+        <h2 className="mb-1 text-[17px] font-semibold text-charcoal">Viral travel Reels</h2>
         <p className="mb-4 text-sm text-muted">Viral ones first, then by speed against the rest of their scan. Turn one into a draft trend, or dismiss it.</p>
         {reels.data?.length === 0 && <EmptyState icon={<Telescope className="h-6 w-6" />} title="Nothing to review" body="Travel Reels appear here after a trending-Reels or keyword scan." />}
-        <div className="divide-y divide-stone-100 rounded-3xl border border-stone-200/80 bg-surface">
+        <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-xs empty:hidden">
           {reels.data?.map((r) => (
             <div key={r.id} className="flex flex-wrap items-start gap-3 p-4">
               <div className="min-w-0 flex-1">
@@ -817,24 +879,24 @@ function ScoutTab() {
 
       <section>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Rising audio</h2>
+          <h2 className="text-[17px] font-semibold text-charcoal">Rising audio</h2>
           <div className="w-44">
-          <select className={inputClass} value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Country">
+          <Select value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Country">
             <option value="">All countries</option>
             {st?.countries.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
             ))}
-          </select>
+          </Select>
           </div>
         </div>
         <p className="mb-4 text-sm text-muted">Growth in Reels using each sound since the previous scan. Sounds seen once are ranked by Instagram’s trending flag.</p>
         {audio.data?.length === 0 && <EmptyState icon={<Music className="h-6 w-6" />} title="No audio yet" body="Sounds appear after a trending-audio scan." />}
         {!!audio.data?.length && (
-          <div className="overflow-x-auto rounded-3xl border border-stone-200/80 bg-surface">
+          <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-xs">
             <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted">
+              <thead className="border-b border-line bg-canvas/60 text-left text-xs text-muted">
                 <tr>
                   <th className="px-4 py-2">Sound</th>
                   <th className="px-4 py-2">Country</th>
@@ -843,7 +905,7 @@ function ScoutTab() {
                   <th className="px-4 py-2">Examples</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-stone-100">
+              <tbody className="divide-y divide-line">
                 {audio.data.map((a) => (
                   <tr key={`${a.audioId}-${a.country}`}>
                     <td className="px-4 py-2">
@@ -892,34 +954,40 @@ export function AdminPage() {
 
   return (
     <>
-      <PageHeader eyebrow="Admin" title="Trend library" subtitle="Curate what every trip is matched against. Verified trends expire unless you re-verify them, so the library stays current." />
-      {o && (
-        <div className="mb-6 flex flex-wrap gap-2 text-xs">
-          <Pill tone="green">{o.trends.live_verified} live verified trends</Pill>
-          <Pill>{o.trends.active} active</Pill>
-          <Pill>{o.trends.draft} drafts</Pill>
-          <Pill tone={o.trends.suggested ? 'amber' : 'stone'}>{o.trends.suggested} suggestions</Pill>
-          <Pill tone={o.radar.newOutliers ? 'lavender' : 'stone'}>{o.radar.newOutliers} radar outliers</Pill>
-          {(o.scout.configured || o.scout.newViral > 0 || o.scout.drafts > 0) && <Pill tone={o.scout.drafts ? 'lavender' : 'stone'}>{o.scout.drafts} scout drafts</Pill>}
-          {o.scout.alerts > 0 && <Pill tone="red">{o.scout.alerts} scout actor alert{o.scout.alerts === 1 ? '' : 's'}</Pill>}
-        </div>
-      )}
-      <div className="mb-6 flex gap-1 rounded-full border border-stone-200 bg-surface p-1 text-sm w-fit">
-        {([
-          ['library', 'Library'],
-          ['suggestions', `Suggestions${o?.trends.suggested ? ` (${o.trends.suggested})` : ''}`],
-          ['radar', `Creator radar${o?.radar.newOutliers ? ` (${o.radar.newOutliers})` : ''}`],
-          ['scout', `Scout${o?.scout.alerts ? ' ⚠' : ''}${o?.scout.drafts ? ` (${o.scout.drafts})` : ''}`],
-        ] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={`rounded-full px-4 py-1.5 ${tab === k ? 'bg-charcoal text-canvas' : 'text-muted'}`}>
-            {l}
-          </button>
-        ))}
+      <PageHeader
+        eyebrow="Admin"
+        title="Trend admin"
+        subtitle="Curate what every trip is matched against. Verified trends expire unless you re-verify them, so the library stays current."
+      />
+      <div className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="Live verified trends" value={o?.trends.live_verified ?? '–'} icon={<TrendingUp />} tone="green" hint={o ? `${o.trends.active} active formats in total` : undefined} />
+        <Stat label="Drafts" value={o?.trends.draft ?? '–'} icon={<ShieldCheck />} hint={o?.scout.drafts ? `${o.scout.drafts} from the scout` : 'Waiting to be published'} />
+        <Stat label="User suggestions" value={o?.trends.suggested ?? '–'} icon={<Inbox />} tone="peach" hint="Waiting for review" />
+        <Stat
+          label="To review"
+          value={o ? o.radar.newOutliers + o.scout.newViral : '–'}
+          icon={<Radar />}
+          tone="stone"
+          hint={o ? `${o.radar.newOutliers} radar · ${o.scout.newViral} scout${o.scout.alerts ? ` · ${o.scout.alerts} actor alert${o.scout.alerts === 1 ? '' : 's'}` : ''}` : undefined}
+        />
       </div>
-      {tab === 'library' && <LibraryTab />}
-      {tab === 'suggestions' && <SuggestionsTab />}
-      {tab === 'radar' && <RadarTab />}
-      {tab === 'scout' && <ScoutTab />}
+      <Tabs
+        label="Admin sections"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { key: 'library', label: 'Library' },
+          { key: 'suggestions', label: 'Suggestions', count: o?.trends.suggested },
+          { key: 'radar', label: 'Creator radar', count: o?.radar.newOutliers },
+          { key: 'scout', label: <span className="inline-flex items-center gap-1.5">Scout{o?.scout.alerts ? <AlertTriangle className="!h-3.5 !w-3.5 text-red-600" aria-label="Actor alert" /> : null}</span>, count: o?.scout.drafts },
+        ]}
+      />
+      <div className="pt-6">
+        {tab === 'library' && <LibraryTab />}
+        {tab === 'suggestions' && <SuggestionsTab />}
+        {tab === 'radar' && <RadarTab />}
+        {tab === 'scout' && <ScoutTab />}
+      </div>
     </>
   );
 }
