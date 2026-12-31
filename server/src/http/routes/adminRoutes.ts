@@ -6,7 +6,7 @@ import { trendsRepo } from '../../db/repos/trends.js';
 import { tripsRepo } from '../../db/repos/trips.js';
 import { enqueue } from '../../jobs/queues.js';
 import { radarService } from '../../trends/radar/radarService.js';
-import { SCAN_KINDS, scoutService } from '../../trends/scout/scoutService.js';
+import { REEL_STATUSES, SCAN_KINDS, scoutService } from '../../trends/scout/scoutService.js';
 import { IG_FORMATS, TrendRequirementsSchema } from '../../trends/requirements.js';
 import { liveSourceStatus, refreshLiveTrends, withFreshness } from '../../trends/trendService.js';
 import { AppError } from '../../utils/AppError.js';
@@ -244,11 +244,45 @@ adminRouter.get(
 adminRouter.post(
   '/scout/run',
   handler(async (req, res) => {
-    const b = z.object({ kind: z.enum(SCAN_KINDS), countries: z.array(Country).max(10).optional() }).parse(req.body ?? {});
+    const b = z
+      .object({
+        kind: z.enum(SCAN_KINDS),
+        countries: z.array(Country).min(1).max(10).optional(),
+        keywords: z.array(z.string().trim().min(2).max(80)).min(1).max(12).optional(),
+      })
+      .parse(req.body ?? {});
     if (!scoutService.configured()) {
       throw new AppError('The trend scout is off. Set SCOUT_ENABLED=true and APIFY_TOKEN to use it.', 503, 'SCOUT_NOT_CONFIGURED');
     }
     const job = await enqueue.scoutScan(b);
     res.status(202).json({ queued: true, jobId: job.id });
+  })
+);
+
+const boolQuery = z.enum(['true', 'false']).transform((v) => v === 'true');
+
+adminRouter.get(
+  '/scout/reels',
+  handler(async (req, res) => {
+    const f = z
+      .object({
+        status: z.enum([...REEL_STATUSES, 'all']).default('new'),
+        country: Country.optional(),
+        keyword: z.string().trim().min(1).max(80).optional(),
+        travel: boolQuery.optional(),
+        viral: boolQuery.optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(100),
+      })
+      .parse(req.query);
+    res.json({ reels: await scoutService.listReels(f), viralRatio: env.SCOUT_VIRAL_RATIO, configured: scoutService.configured() });
+  })
+);
+
+adminRouter.patch(
+  '/scout/reels/:reelId',
+  handler(async (req, res) => {
+    const { status } = z.object({ status: z.enum(['new', 'reviewed', 'ignored']) }).parse(req.body);
+    if (!(await scoutService.setReelStatus(idParam(req, 'reelId'), status))) throw new AppError('Scouted Reel not found or already turned into a trend', 404, 'NOT_FOUND');
+    res.json({ ok: true });
   })
 );

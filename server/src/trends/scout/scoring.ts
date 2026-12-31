@@ -65,3 +65,54 @@ export function budgetDecision(committedUsd: number, maxRunUsd: number, monthlyB
 export function round4(n: number): number {
   return Math.round(n * 10_000) / 10_000;
 }
+
+export interface ReelMetrics {
+  plays: number | null;
+  likes: number | null;
+  creatorFollowers: number | null;
+  postedAt: string | null;
+}
+
+/**
+ * Viral ratio = plays ÷ creator followers (likes ÷ followers when plays are missing).
+ * Null without a follower count, or with 0 followers.
+ */
+export function viralRatio(r: ReelMetrics): number | null {
+  const metric = r.plays ?? r.likes;
+  if (metric === null || !r.creatorFollowers) return null;
+  return Math.round((metric / r.creatorFollowers) * 100) / 100;
+}
+
+/** Plays (or likes) per hour since posting; the first hour counts as a full hour. */
+export function velocity(r: ReelMetrics, now = Date.now()): number | null {
+  const metric = r.plays ?? r.likes;
+  if (metric === null || !r.postedAt) return null;
+  const posted = Date.parse(r.postedAt);
+  if (Number.isNaN(posted) || posted > now + 3_600_000) return null;
+  const hours = Math.max(1, (now - posted) / 3_600_000);
+  return Math.round((metric / hours) * 100) / 100;
+}
+
+/** Each velocity relative to the median velocity of the same run, so old Reels don't outrank fresh ones by sheer totals. */
+export function relativeVelocities(velocities: Array<number | null>): Array<number | null> {
+  const known = velocities.filter((v): v is number => v !== null).sort((a, b) => a - b);
+  if (!known.length) return velocities.map(() => null);
+  const mid = Math.floor(known.length / 2);
+  const median = known.length % 2 ? known[mid] : (known[mid - 1] + known[mid]) / 2;
+  return velocities.map((v) => (v === null || median <= 0 ? null : Math.round((v / median) * 100) / 100));
+}
+
+const TRAVEL_TAGS = new Set([
+  'travel', 'travelgram', 'traveltok', 'travelreels', 'travelling', 'traveling', 'traveller', 'traveler', 'wanderlust',
+  'instatravel', 'travelphotography', 'travelblogger', 'travelvlog', 'traveltips', 'travelguide', 'solotravel',
+  'backpacking', 'roadtrip', 'vanlife', 'hiddengems', 'bucketlist', 'explore', 'exploremore', 'adventure',
+  'vacation', 'holiday', 'beachlife', 'islandlife', 'hiking', 'mountains', 'citybreak', 'weekendgetaway', 'digitalnomad',
+]);
+const TRAVEL_WORDS = /\b(travel(l?ing)?|trip|itinerary|hidden gems?|road ?trip|backpack(ing)?|vacation|holiday|getaway|things to do in|places to visit|bucket ?list|flight|hostel|resort)\b/i;
+
+/** Cheap travel check before AI tagging (S3): keyword-search results are travel by construction. */
+export function isTravel(r: { hashtags: string[]; caption: string | null; context: { source: string; keyword?: string } }): boolean {
+  if (r.context.source === 'search') return true;
+  if (r.hashtags.some((t) => TRAVEL_TAGS.has(t.toLowerCase()))) return true;
+  return Boolean(r.caption && TRAVEL_WORDS.test(r.caption));
+}

@@ -5,7 +5,7 @@ import { actorPath, createApifyClient } from '../../src/trends/scout/apifyClient
 import { num, shortcodeOf } from '../../src/trends/scout/normalizers/common.js';
 import { normalizeReels } from '../../src/trends/scout/normalizers/reels.js';
 import { normalizeTrendingAudio } from '../../src/trends/scout/normalizers/trendingAudio.js';
-import { audioGrowth, budgetDecision, compareRisingAudio } from '../../src/trends/scout/scoring.js';
+import { audioGrowth, budgetDecision, compareRisingAudio, isTravel, relativeVelocities, velocity, viralRatio } from '../../src/trends/scout/scoring.js';
 import { createFakeApify, FAKE_APIFY_BASE } from '../helpers/fakeApify.js';
 
 // SYNTHETIC fixtures written by hand (see tests/fixtures/scout/README.md); replace with real items in phase S0
@@ -191,5 +191,46 @@ describe('Apify client (mocked HTTP)', () => {
     const client = createApifyClient({ token: '', baseUrl: FAKE_APIFY_BASE, fetch: fake.fetch, sleep: noSleep });
     await expect(client.startRun('me/actor', {}, { maxItems: 1, maxTotalChargeUsd: 1 })).rejects.toMatchObject({ code: 'SCOUT_NOT_CONFIGURED' });
     expect(fake.calls).toHaveLength(0);
+  });
+});
+
+describe('scout Reel scoring', () => {
+  const NOW = Date.parse('2026-12-31T12:00:00Z');
+  const reel = (o: Partial<{ plays: number | null; likes: number | null; creatorFollowers: number | null; postedAt: string | null }>) => ({
+    plays: null,
+    likes: null,
+    creatorFollowers: null,
+    postedAt: null,
+    ...o,
+  });
+
+  it('computes the viral ratio from plays, falling back to likes', () => {
+    expect(viralRatio(reel({ plays: 50_000, creatorFollowers: 2_000 }))).toBe(25);
+    expect(viralRatio(reel({ likes: 3_000, creatorFollowers: 2_000 }))).toBe(1.5);
+    expect(viralRatio(reel({ plays: 50_000 }))).toBeNull();
+    expect(viralRatio(reel({ plays: 50_000, creatorFollowers: 0 }))).toBeNull();
+  });
+
+  it('computes velocity per hour since posting', () => {
+    expect(velocity(reel({ plays: 48_000, postedAt: '2026-12-29T12:00:00Z' }), NOW)).toBe(1000);
+    // posted minutes ago: counts as one hour, not a huge spike
+    expect(velocity(reel({ plays: 500, postedAt: '2026-12-31T11:55:00Z' }), NOW)).toBe(500);
+    expect(velocity(reel({ plays: 500 }), NOW)).toBeNull();
+    expect(velocity(reel({ plays: 500, postedAt: '2027-02-01T00:00:00Z' }), NOW)).toBeNull();
+  });
+
+  it('ranks velocity against the median of the same run', () => {
+    expect(relativeVelocities([100, 200, 300, null])).toEqual([0.5, 1, 1.5, null]);
+    expect(relativeVelocities([100, 300])).toEqual([0.5, 1.5]);
+    expect(relativeVelocities([null, null])).toEqual([null, null]);
+    expect(relativeVelocities([0, 0, 10])).toEqual([null, null, null]);
+  });
+
+  it('flags travel Reels by source, hashtags or caption', () => {
+    const ctx = (source: 'trending' | 'search') => ({ source });
+    expect(isTravel({ hashtags: [], caption: null, context: ctx('search') })).toBe(true);
+    expect(isTravel({ hashtags: ['Wanderlust'], caption: null, context: ctx('trending') })).toBe(true);
+    expect(isTravel({ hashtags: [], caption: '3 hidden gems in Lisbon', context: ctx('trending') })).toBe(true);
+    expect(isTravel({ hashtags: ['gym', 'fitness'], caption: 'leg day routine', context: ctx('trending') })).toBe(false);
   });
 });

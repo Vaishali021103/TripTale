@@ -20,8 +20,9 @@ export interface StrategistJob {
   runId: string;
 }
 export interface ScoutScanJob {
-  kind: 'trending_audio';
+  kind: 'trending_audio' | 'trending_reels' | 'reels_search';
   countries?: string[];
+  keywords?: string[];
 }
 
 /**
@@ -89,6 +90,8 @@ export async function scheduleMaintenance() {
   await getQueues().maintenance.upsertJobScheduler('retention-sweep', { every: 60 * 60_000 }, { name: 'retention-sweep' });
   // Daily creator-radar scan (a no-op until Meta credentials are configured)
   await getQueues().maintenance.upsertJobScheduler('radar-scan', { every: 24 * 60 * 60_000 }, { name: 'radar-scan' });
+  // Weekly trend scout (a no-op unless SCOUT_ENABLED and APIFY_TOKEN are set; budget-guarded per run)
+  await getQueues().maintenance.upsertJobScheduler('scout-weekly', { every: 7 * 24 * 60 * 60_000 }, { name: 'scout-weekly' });
 }
 
 export async function closeQueues() {

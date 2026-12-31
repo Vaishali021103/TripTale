@@ -8,7 +8,7 @@ import { processMedia } from './processors/processMedia.js';
 import { QUEUES, redisConnection, scheduleMaintenance, type IngestJob, type MediaJob, type ScoutScanJob, type StrategistJob } from './queues.js';
 import { sweepExpiredPreviews } from './retention.js';
 import { radarService } from '../trends/radar/radarService.js';
-import { scoutService } from '../trends/scout/scoutService.js';
+import { scoutService, sweepScoutData } from '../trends/scout/scoutService.js';
 
 const log = childLogger('workers');
 
@@ -42,9 +42,11 @@ export function startWorkers(): Worker[] {
         if (job.name === 'radar-scan') return radarService.scanAll();
         if (job.name === 'scout-scan') {
           const data = job.data as ScoutScanJob;
-          return scoutService.runScan(data.kind, { countries: data.countries });
+          return scoutService.runScan(data.kind, { countries: data.countries, keywords: data.keywords });
         }
-        return { expired: await sweepExpiredPreviews() };
+        if (job.name === 'scout-weekly') return scoutService.runWeekly();
+        // Scout data expires even after the scout is switched off
+        return { expired: await sweepExpiredPreviews(), scout: await sweepScoutData() };
       },
       { connection, concurrency: 1 }
     ),

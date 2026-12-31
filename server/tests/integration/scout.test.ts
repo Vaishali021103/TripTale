@@ -193,7 +193,10 @@ describe('trend scout admin routes', () => {
     const ok = await admin.post('/api/admin/scout/run').set(CSRF).send({ kind: 'trending_audio', countries: ['in'] });
     expect(ok.status).toBe(202);
     expect(scoutScan).toHaveBeenCalledWith({ kind: 'trending_audio', countries: ['IN'] });
-    expect((await admin.post('/api/admin/scout/run').set(CSRF).send({ kind: 'reels_search' })).status).toBe(400);
+    expect((await admin.post('/api/admin/scout/run').set(CSRF).send({ kind: 'reels_search', keywords: ['bali travel'] })).status).toBe(202);
+    expect(scoutScan).toHaveBeenLastCalledWith({ kind: 'reels_search', keywords: ['bali travel'] });
+    expect((await admin.post('/api/admin/scout/run').set(CSRF).send({ kind: 'everything' })).status).toBe(400);
+    expect((await admin.post('/api/admin/scout/run').set(CSRF).send({ kind: 'reels_search', keywords: [] })).status).toBe(400);
     expect((await admin.post('/api/admin/scout/run').set(CSRF).send({ kind: 'trending_audio', countries: ['USA'] })).status).toBe(400);
     expect((await admin.get('/api/admin/scout/audio?country=x1')).status).toBe(400);
   });
