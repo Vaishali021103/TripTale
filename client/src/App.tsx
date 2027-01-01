@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { AccessibilityPage } from './pages/AccessibilityPage';
 import { AdminPage } from './pages/AdminPage';
 import { AuthProvider, RequireAuth } from './components/Auth';
 import { DashboardPage } from './pages/DashboardPage';
@@ -21,6 +22,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/accessibility" element={<AccessibilityPage />} />
           <Route
             element={
               <RequireAuth>

@@ -6,26 +6,131 @@
   html {
     scroll-behavior: smooth;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    background-color: #faf8f5;
+    background-color: #f8f6f3;
     color: #1c1917;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: 'cv11', 'ss01';
+    /* WCAG 2.4.11: keep focused elements clear of the sticky top bar and the bottom tab bar on phones */
+    scroll-padding-top: 4.5rem;
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  }
+  @media (min-width: 1024px) {
+    html {
+      scroll-padding-top: 1.5rem;
+      scroll-padding-bottom: 1.5rem;
+    }
   }
 
-  button:focus-visible,
-  a:focus-visible,
-  input:focus-visible,
-  select:focus-visible,
-  textarea:focus-visible {
-    outline: 2px solid #8b5cf6;
+  /* On touch screens, small controls get an invisible 44px hit area (WCAG 2.5.8 asks 24px; Apple/Google ask 44-48) */
+  @media (pointer: coarse) {
+    .hit-44 {
+      position: relative;
+    }
+    .hit-44::after {
+      content: '';
+      position: absolute;
+      inset: 50% auto auto 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
+  }
+
+  /* One consistent, high-visibility focus ring for keyboard users only */
+  :focus-visible {
+    outline: 2px solid #7c3aed;
     outline-offset: 2px;
+    border-radius: 6px;
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  /* Grid items default to min-width:auto, so long content (filenames, players) can force horizontal overflow */
+  .grid > * {
+    min-width: 0;
+  }
+
+  ::selection {
+    background: #ede9fe;
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+  }
+  h3,
+  p {
+    text-wrap: pretty;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Skeleton shimmer */
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: #efebe6;
+    border-radius: 0.5rem;
+  }
+  .skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    animation: shimmer 1.4s infinite;
+  }
+
+  /* Thin, unobtrusive scrollbars inside panels */
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: #d7d1c9 transparent;
   }
 }
 
 .editorial-gradient-subtle {
   background: radial-gradient(circle at 12% 18%, rgba(237, 233, 254, 0.72) 0%, transparent 45%),
-    radial-gradient(circle at 88% 15%, rgba(255, 237, 213, 0.75) 0%, transparent 42%),
-    #faf8f5;
+    radial-gradient(circle at 88% 15%, rgba(255, 237, 213, 0.75) 0%, transparent 42%), #f8f6f3;
 }
 
 .accent-pill-gradient {
   background: linear-gradient(135deg, #ede9fe 0%, #ffedd5 100%);
+}
+
+.bg-grid {
+  background-image: linear-gradient(rgba(28, 25, 23, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(28, 25, 23, 0.04) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes kenburns {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(1.08);
+  }
 }

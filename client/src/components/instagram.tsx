@@ -21,7 +21,11 @@ export function hookLabel(score: number): { text: string; tone: 'green' | 'amber
   return { text: 'Weak hook', tone: 'stone' };
 }
 
-export function HookBadge({ score }: { score: number | null }) {
+/** Scores can be null or missing (older analyses); only real numbers are shown. */
+const validScore = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
+
+export function HookBadge({ score: raw }: { score: number | null | undefined }) {
+  const score = validScore(raw);
   if (score === null) return null;
   const { text, tone } = hookLabel(score);
   return (
@@ -32,7 +36,8 @@ export function HookBadge({ score }: { score: number | null }) {
 }
 
 /** Whether the main subject survives an Instagram crop. Computed from the subject's position, not guessed. */
-export function CropBadge({ target, score }: { target: '9:16' | '4:5'; score: number | null }) {
+export function CropBadge({ target, score: raw }: { target: '9:16' | '4:5'; score: number | null | undefined }) {
+  const score = validScore(raw);
   if (score === null) return null;
   const where = target === '9:16' ? 'Reels & Stories' : 'carousels';
   if (score >= 90)
@@ -75,13 +80,13 @@ export function EnergyBadge({ energy, loopable }: { energy: string | null; loopa
 export function InstagramPanel({ a }: { a: MediaAnalysis }) {
   if (a.hookStrength === null && !a.formatFit?.length) {
     return (
-      <p className="rounded-2xl border border-dashed border-stone-300 p-3 text-xs text-muted">
+      <p className="rounded-xl border border-dashed border-line-strong p-3 text-xs text-muted">
         Instagram signals aren’t available for this item yet. It was analyzed before they existed. Use “Resume / retry” on the trip to update it.
       </p>
     );
   }
   return (
-    <div className="rounded-2xl border border-stone-200 bg-surface p-3 text-sm">
+    <div className="rounded-xl border border-line bg-surface p-3.5 text-sm">
       <div className="flex items-center gap-1.5 font-medium">
         <Instagram className="h-4 w-4 text-lavender-600" /> On Instagram
       </div>

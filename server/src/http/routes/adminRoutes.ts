@@ -53,6 +53,13 @@ const TrendBody = z.object({
   reviewNote: z.string().trim().max(500).nullable().default(null),
 });
 
+/** "Verified" is a claim about the real world, so it can't go live without a link to where it was seen. */
+function requireSourceForVerified(kind: string | undefined, status: string | undefined, sourceUrl: string | null | undefined, exampleUrls: string[] | undefined) {
+  if (kind === 'verified' && status === 'active' && !sourceUrl && !(exampleUrls ?? []).length) {
+    throw new AppError('A verified trend needs a source link before it can be published.', 400, 'VERIFIED_NEEDS_SOURCE');
+  }
+}
+
 adminRouter.get(
   '/overview',
   handler(async (_req, res) => {
@@ -87,6 +94,7 @@ adminRouter.post(
   handler(async (req, res) => {
     const b = TrendBody.parse(req.body);
     const adminId = userId(req);
+    requireSourceForVerified(b.kind, b.status, b.sourceUrl, b.exampleUrls);
     const trend = await trendsRepo.create({
       userId: null,
       slug: null,
@@ -107,8 +115,17 @@ adminRouter.patch(
   handler(async (req, res) => {
     const patch = TrendBody.partial().parse(req.body);
     // Only keys actually sent are applied (zod defaults would otherwise overwrite fields)
-    const sent = Object.fromEntries(Object.entries(patch).filter(([k]) => k in (req.body ?? {})));
-    const trend = await trendsRepo.update(idParam(req, 'trendId'), sent);
+    const sent = Object.fromEntries(Object.entries(patch).filter(([k]) => k in (req.body ?? {}))) as typeof patch;
+    const current = await trendsRepo.get(idParam(req, 'trendId'));
+    if (!current) throw new AppError('Trend not found', 404, 'NOT_FOUND');
+    const kind = sent.kind ?? current.kind;
+    const status = sent.status ?? current.status;
+    requireSourceForVerified(kind, status, sent.sourceUrl !== undefined ? sent.sourceUrl : current.sourceUrl, sent.exampleUrls ?? current.exampleUrls);
+    let trend = await trendsRepo.update(current.id, sent);
+    // A verified trend goes live with a checked-at date: publishing one that was never checked stamps it now
+    if (trend && kind === 'verified' && status === 'active' && !trend.lastVerifiedAt) {
+      trend = await trendsRepo.verify(trend.id, userId(req), env.TREND_VERIFIED_DAYS);
+    }
     if (!trend) throw new AppError('Trend not found', 404, 'NOT_FOUND');
     res.json({ trend: withFreshness(trend) });
   })

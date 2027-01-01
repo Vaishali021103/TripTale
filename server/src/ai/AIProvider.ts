@@ -59,6 +59,14 @@ export interface StrategistInput {
   liveTrendsAvailable: boolean;
   existingIdeaTitles: string[];
   ideaCount: number;
+  /** The creator's stated and learned preferences (Settings, dismissals) */
+  preferences?: {
+    formats: string[];
+    tone: string | null;
+    avoidTopics: string[];
+    /** Idea categories dismissed repeatedly as "not my style" */
+    avoidCategories: string[];
+  };
   /** Deterministic fallback data for the mock provider */
   mockHints?: {
     refs: Array<{ ref: string; category: string; quality: number; description: string; isVideo: boolean }>;

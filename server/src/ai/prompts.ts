@@ -74,6 +74,17 @@ export function framesPreamble(input: VideoInput): string {
   return `The video is provided as ${input.frames.length} still frames sampled adaptively (at scene changes and to fill gaps). Each frame is preceded by its timestamp. Infer segments between these timestamps; do not claim motion you cannot see.`;
 }
 
+function preferenceLines(p: StrategistInput['preferences']): string {
+  if (!p) return '';
+  const lines = [
+    p.formats.length ? `- Only propose these formats: ${p.formats.join(', ')}.` : '',
+    p.tone ? `- Write hooks and captions in a ${p.tone} tone.` : '',
+    p.avoidTopics.length ? `- Never suggest anything about: ${p.avoidTopics.join(', ')}.` : '',
+    p.avoidCategories.length ? `- The creator dismissed these idea categories as "not my style"; avoid them: ${p.avoidCategories.join(', ')}.` : '',
+  ].filter(Boolean);
+  return lines.length ? ['CREATOR PREFERENCES (follow them):', ...lines].join('\n') : '';
+}
+
 export function strategistPrompt(input: StrategistInput): string {
   return [
     "You are TripTale, the traveler's personal Instagram travel content strategist. You have watched all of their analyzed trip footage.",
@@ -94,6 +105,7 @@ export function strategistPrompt(input: StrategistInput): string {
     input.existingIdeaTitles.length
       ? `The traveler already saved these ideas, avoid duplicating them: ${input.existingIdeaTitles.join(' | ')}`
       : '',
+    preferenceLines(input.preferences),
     `TASK: Propose ${input.ideaCount} diverse, specific content ideas: Reels, carousels, Stories, single posts, and a multi-part series if the footage supports it. Prefer formats marked "fit: makeable".`,
     'Rules:',
     '- Every clip ref MUST be copied exactly from the catalog. Never invent files, refs or timestamps.',

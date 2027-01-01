@@ -20,6 +20,17 @@ export const usageRepo = {
     );
   },
 
+  /** Average tokens of the user's recent strategist runs (refunded runs excluded), or null before the first. */
+  async recentStrategistAverage(userId: string): Promise<number | null> {
+    const row = await queryOne<{ n: number | null }>(
+      `SELECT round(avg(total_tokens))::int AS n FROM (
+         SELECT total_tokens FROM ai_usage WHERE user_id = $1 AND operation = 'strategist' AND total_tokens > 0
+         ORDER BY created_at DESC LIMIT 5) x`,
+      [userId]
+    );
+    return row?.n ?? null;
+  },
+
   async tokensLast24h(userId: string): Promise<number> {
     const row = await queryOne<{ n: number }>(
       "SELECT COALESCE(sum(total_tokens), 0)::int AS n FROM ai_usage WHERE user_id = $1 AND created_at > now() - interval '24 hours'",
