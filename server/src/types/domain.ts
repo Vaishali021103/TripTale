@@ -53,6 +53,25 @@ export interface User {
   role: 'user' | 'admin';
 }
 
+/** First-run answers; each one sets a visible default (dashboard cadence target, format hints). */
+export interface UserPreferences {
+  platforms: Array<'instagram' | 'tiktok' | 'youtube'>;
+  /** Posting goal per week; drives the "planned vs goal" figure on the dashboard */
+  postsPerWeek: number | null;
+  goal: 'recap' | 'grow' | null;
+  answeredAt: string | null;
+  /** Formats the strategist should stick to (empty = any) */
+  formats: Array<'reel' | 'carousel' | 'story' | 'post' | 'series'>;
+  tone: 'warm' | 'funny' | 'calm' | 'bold' | null;
+  /** Topics never to suggest, matched against idea titles, concepts and captions */
+  avoidTopics: string[];
+  /** Learned from dismissals: idea category -> times dismissed as "not my style" */
+  learned: { notMyStyle: Record<string, number> };
+}
+
+export const DISMISS_REASONS = ['not_my_style', 'footage_weak', 'already_posted', 'not_now'] as const;
+export type DismissReason = (typeof DISMISS_REASONS)[number];
+
 export interface Trip {
   id: string;
   userId: string;
@@ -72,6 +91,8 @@ export interface MediaItem {
   id: string;
   tripId: string;
   userId: string;
+  /** Ideas (not dismissed) that use this item; set by list queries */
+  ideaCount?: number;
   sourceId: string | null;
   provider: MediaProviderId;
   sourceMediaId: string;
@@ -239,6 +260,10 @@ export interface IdeaClip {
   sticker: { type: string; prompt: string; options: string[] } | null;
   crop: { target: '9x16' | '4x5'; score: number; safe: boolean; center: number; axis: 'x' | 'y' | 'none' } | null;
   warning: string | null;
+  /** The AI's original pick, set once the user trims the clip (null while untouched) */
+  aiStartSec?: number | null;
+  aiEndSec?: number | null;
+  aiDurationSec?: number | null;
 }
 
 export interface ContentIdea {
@@ -266,6 +291,11 @@ export interface ContentIdea {
   isFavorite: boolean;
   isMock: boolean;
   history: Array<{ field: string; value: string; replacedAt: string }>;
+  /** Day the person plans to post (YYYY-MM-DD); set from the calendar */
+  plannedFor: string | null;
+  dismissReason: DismissReason | null;
+  /** Creative fields that currently hold the user's own text rather than AI output */
+  editedFields: Array<'hook' | 'caption' | 'pov'>;
   /** Compiled Instagram recipe (see src/strategist/recipe.ts); {} for ideas from before Phase 3 */
   recipe: Record<string, unknown>;
   warnings: string[];

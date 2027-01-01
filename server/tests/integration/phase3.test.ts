@@ -80,3 +80,58 @@ describe('recipes end to end (mock AI)', () => {
     expect(res.body.shotList).toContain(idea.title);
   });
 });
+
+describe('user edits on an idea', () => {
+  it('marks typed text as the user\'s own and clears the mark when an AI option is applied', async () => {
+    const { agent, user, trip } = await seedTrip();
+    await runStrategist((await runsRepo.create(trip.id, user.id)).id);
+    const [idea] = (await agent.get('/api/ideas').query({ tripId: trip.id })).body.ideas;
+    expect(idea.editedFields).toEqual([]);
+
+    const typed = await agent.post(`/api/ideas/${idea.id}/apply`).set(CSRF).send({ field: 'hook', value: 'My own hook', source: 'user' });
+    expect(typed.body.idea.hook).toBe('My own hook');
+    expect(typed.body.idea.editedFields).toEqual(['hook']);
+
+    const again = await agent.post(`/api/ideas/${idea.id}/apply`).set(CSRF).send({ field: 'hook', value: 'Second try', source: 'user' });
+    expect(again.body.idea.editedFields).toEqual(['hook']);
+
+    const ai = await agent.post(`/api/ideas/${idea.id}/apply`).set(CSRF).send({ field: 'hook', value: 'AI hook' });
+    expect(ai.body.idea.editedFields).toEqual([]);
+    expect(ai.body.idea.history.map((h: { value: string }) => h.value)).toEqual([idea.hook, 'My own hook', 'Second try']);
+  });
+
+  it('trims a video clip, keeps the recipe total in step, and restores the AI pick', async () => {
+    const { agent, user, trip } = await seedTrip();
+    await runStrategist((await runsRepo.create(trip.id, user.id)).id);
+    const ideas = (await agent.get('/api/ideas').query({ tripId: trip.id })).body.ideas;
+    const reel = ideas.find((i: { recipe: { kind: string }; clips: Array<{ mediaType: string; startSec: number | null }> }) =>
+      i.recipe.kind === 'reel' && i.clips.some((c) => c.mediaType === 'video' && c.startSec !== null));
+    expect(reel).toBeDefined();
+    const clip = reel.clips.find((c: { mediaType: string; startSec: number | null }) => c.mediaType === 'video' && c.startSec !== null);
+    const url = `/api/ideas/${reel.id}/clips/${clip.id}`;
+
+    const trimmed = (await agent.patch(url).set(CSRF).send({ startSec: 1, endSec: 3.04 })).body.idea;
+    const t = trimmed.clips.find((c: { id: string }) => c.id === clip.id);
+    expect(t).toMatchObject({ startSec: 1, endSec: 3, durationSec: 2, aiStartSec: clip.startSec, aiEndSec: clip.endSec });
+    const total = trimmed.clips.reduce((a: number, c: { durationSec: number | null }) => a + (c.durationSec ?? 0), 0);
+    expect(trimmed.recipe.totalDurationSec).toBeCloseTo(total, 1);
+
+    // a second trim keeps the original AI pick
+    const twice = (await agent.patch(url).set(CSRF).send({ startSec: 2, endSec: 4 })).body.idea;
+    expect(twice.clips.find((c: { id: string }) => c.id === clip.id)).toMatchObject({ startSec: 2, aiStartSec: clip.startSec });
+
+    expect((await agent.patch(url).set(CSRF).send({ startSec: 5, endSec: 5.2 })).status).toBe(400);
+    // the end is clamped to the video's length
+    const clamped = (await agent.patch(url).set(CSRF).send({ startSec: 25, endSec: 99 })).body.idea;
+    expect(clamped.clips.find((c: { id: string }) => c.id === clip.id).endSec).toBe(30);
+
+    const restored = (await agent.patch(url).set(CSRF).send({ restore: true })).body.idea;
+    expect(restored.clips.find((c: { id: string }) => c.id === clip.id)).toMatchObject({
+      startSec: clip.startSec, endSec: clip.endSec, durationSec: clip.durationSec, aiStartSec: null,
+    });
+    expect(restored.recipe.totalDurationSec).toBe(reel.recipe.totalDurationSec);
+
+    const other = await agent.patch(`/api/ideas/${reel.id}/clips/00000000-0000-4000-8000-000000000000`).set(CSRF).send({ restore: true });
+    expect(other.status).toBe(404);
+  });
+});

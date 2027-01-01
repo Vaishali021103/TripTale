@@ -1,0 +1,9 @@
+[
+  { "audioId": "SYN-AUDIO-001", "title": "Synthetic Sunset Loop", "artist": "Fixture Artist", "reelCount": 48210, "isTrending": true, "exampleReels": [{ "shortcode": "SYNreel0001" }, { "shortcode": "SYNreel0002" }] },
+  { "audioId": "SYN-AUDIO-002", "title": "Made-up Train Beat", "artist": null, "reelCount": "9,870", "isTrending": false, "exampleReels": [] },
+  { "audioId": "SYN-AUDIO-003", "title": "Original audio", "artist": "syn.creator", "reelsCount": 312, "trending": "yes" },
+  { "audioId": "SYN-AUDIO-001", "title": "Synthetic Sunset Loop (dup)", "reelCount": 1 },
+  { "title": "No ID so it is invalid", "reelCount": 10 },
+  { "audioId": "SYN-AUDIO-404", "reelCount": 10 },
+  "not an object"
+]

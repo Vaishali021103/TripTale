@@ -1,7 +1,8 @@
 const OMIT = new Set(['search_tsv', 'embedding', 'search_document', 'access_token_enc', 'refresh_token_enc']);
 
-function camel(key: string): string {
-  return key.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+/** snake_case → camelCase, including digit segments: crop_9x16 → crop9x16 (what the client types expect). */
+export function camel(key: string): string {
+  return key.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase());
 }
 
 /** Converts a pg row to a camelCase domain object (Dates → ISO strings, internal columns dropped). */

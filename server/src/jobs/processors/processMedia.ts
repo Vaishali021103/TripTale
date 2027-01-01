@@ -43,7 +43,7 @@ export async function processMedia(mediaId: string, attempt: number, maxAttempts
 
     // Duplicate detection within the trip (same bytes picked/uploaded twice)
     const contentHash = await hashFile(original);
-    const dup = await mediaRepo.findByHash(item.tripId, contentHash, item.id);
+    const dup = await mediaRepo.claimHash(item.id, item.tripId, contentHash);
     if (dup) {
       await mediaRepo.update(mediaId, { status: 'duplicate', duplicateOf: dup.id, contentHash, fileSize: stat.size });
       await getMediaProvider(item.provider).releaseOriginal(item);

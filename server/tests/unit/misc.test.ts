@@ -118,3 +118,12 @@ describe('model output schemas', () => {
     expect(bad.success).toBe(false);
   });
 });
+
+describe('row mapper', async () => {
+  const { camel } = await import('../../src/db/mappers.js');
+  it('camel-cases digit segments so crop scores reach the client', () => {
+    expect(camel('crop_9x16')).toBe('crop9x16');
+    expect(camel('crop_4x5')).toBe('crop4x5');
+    expect(camel('hook_strength')).toBe('hookStrength');
+  });
+});

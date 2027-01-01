@@ -45,6 +45,37 @@ The trend library is **admin-curated** (admins are listed in `ADMIN_EMAILS`; ope
 - **Verified trends** (with sources, example Reels and optional trending audio) go live when published and **expire** after `TREND_VERIFIED_DAYS` unless re-verified.
 - **User suggestions**: users can send a Reel they spotted; it lands in the admin's review queue, not the live library.
 - **Creator radar**: admins add travel creators. A daily scan (or **Scan now**) uses the Instagram **Business Discovery API** to fetch their recent posts and flags **outliers**: posts at `RADAR_OUTLIER_RATIO`× (default 3×) the creator's own median views (likes if views aren't returned). One click turns an outlier into a draft trend that carries the evidence. Needs `INSTAGRAM_GRAPH_ACCESS_TOKEN` + `INSTAGRAM_BUSINESS_ACCOUNT_ID`. In Meta app **development mode** this works for people with a role on the app, such as the admin. There is no API for Instagram/Edits templates, and TripTale never scrapes.
+- **Trend scout** (optional, **off by default**, admin-only; in progress, see `docs/PLAN-apify-trend-scout.md`): calls third-party **Apify** actors that collect public Instagram data logged-out. That collection is against Instagram's terms, so the scout only runs with `SCOUT_ENABLED=true` and an `APIFY_TOKEN`. Each run is capped at `SCOUT_MAX_USD_PER_RUN`, and a run that could take the month's spend past `SCOUT_MONTHLY_BUDGET_USD` is skipped and logged. TripTale never sends Instagram logins or cookies. A weekly job scans **trending audio** and **trending Reels** per country (`SCOUT_COUNTRIES`) and **Reels search** per keyword (`SCOUT_KEYWORDS`). For each sound it tracks the growth in Reel count between scans (`GET /api/admin/scout/audio`). Each Reel gets a viral ratio (plays ÷ creator followers, flagged at `SCOUT_VIRAL_RATIO`×), a velocity (plays per hour, compared with the rest of the same run) and a travel flag (`GET /api/admin/scout/reels`). After each weekly scan (or **Suggest formats now** on the **Scout** tab in Trend admin), the AI groups up to `SCOUT_CLUSTER_MAX_REELS` viral travel Reels into repeatable formats. Each format becomes a **draft** trend with requirements, paraphrased hooks and its supporting Reels. A format backed by fewer than 3 real Reels is dropped. Admins can also draft a trend from a single Reel. Drafts reach users only after an admin edits and verifies them, and their stored evidence holds only aggregates (no captions or usernames). Scouted Reels and audio snapshots are deleted after `SCOUT_RETENTION_DAYS`, even when the scout is switched off. The weekly scan runs Mondays 06:00 UTC.
+
+## Trend scout: data sources and risk
+
+The trend scout is **optional, admin-only and off by default**. Read this before you enable it.
+
+**Where the data comes from.** TripTale doesn't scrape. It calls third-party actors on [Apify](https://apify.com) that collect *public* Instagram data while logged out. The actor IDs are set in env:
+
+| Scan | Env var | Default actor |
+|---|---|---|
+| Trending audio by country | `SCOUT_ACTOR_TRENDING_AUDIO` | `seemuapps/instagram-trending-reels-audio` |
+| Trending Reels by country | `SCOUT_ACTOR_TRENDING_REELS` | `instagram-data-api/instagram-trending-reels-scraper` |
+| Reels search by keyword | `SCOUT_ACTOR_REELS_SEARCH` | `memo23/instagram-reels-search-scraper` |
+
+Before enabling an actor, check its Store page: rating, runs and users in the last 30 days, last build date and open issues. Check also that it needs **no Instagram login, cookies or session**. TripTale refuses input overrides with login-, cookie- or token-like keys.
+
+**The risk.** Collecting Instagram data this way is against Instagram's terms. *Meta v. Bright Data* (2024) went in favour of logged-out scraping, but that is a single district-court ruling. Enabling the scout is a product-owner decision. The code keeps the exposure small:
+
+- **Admin-only.** Scouted Reels, sounds and run logs are visible only under Trend admin › Scout. Users see a trend only after an admin rewrites it and verifies it. A draft's stored evidence holds only aggregates (counts, median ratio, countries) and internal IDs. It never holds captions, usernames or follower counts.
+- **Minimal data.** The scout stores metrics, permalinks, captions, hashtags and audio. It downloads no videos and keeps no follower lists. Scouted Reels and audio snapshots are deleted after `SCOUT_RETENTION_DAYS` (default 60), even after the scout is switched off. Run logs hold no scraped content and are kept for a year for budget accounting.
+- **Hard cost caps.** Each Apify run is started with `maxTotalChargeUsd = SCOUT_MAX_USD_PER_RUN`. Before each run, TripTale checks this month's spend plus the cap of any run in progress, and skips the run if it could exceed `SCOUT_MONTHLY_BUDGET_USD`. A run that reports no cost is charged at its cap. The weekly scan runs Mondays 06:00 UTC, never at startup.
+- **Separate from Meta credentials.** The scout uses its own module and env vars (`APIFY_TOKEN`) and never touches the Graph API token.
+- **Easy to switch off.** `SCOUT_ENABLED=false` stops all scans and Apify calls at once. Collected data stays browsable until it expires.
+
+**When an actor breaks.** Actors change their output without notice. Each scan type's **health** is computed from the current actor's recent runs. It is *degraded* when under 50% of items in the last three successful runs are usable, or when the last two runs returned nothing. It is *failing* when the last two runs failed. A degraded or failing actor shows a red alert on the Scout tab and in the admin overview. Other scans keep working. To fix it:
+
+1. Swap the actor with `SCOUT_ACTOR_*`; health starts afresh for the new actor.
+2. Or adjust its input without a deploy with `SCOUT_INPUT_TRENDING_AUDIO` / `SCOUT_INPUT_TRENDING_REELS` / `SCOUT_INPUT_REELS_SEARCH`. Each takes a JSON object merged over the built-in input: `"{country}"`, `"{keyword}"` and `"{maxItems}"` are filled per run, and `null` removes a key. Example: `{"countryCode":"{country}","country":null}`.
+3. If the output field names changed, extend the candidate fields in `server/src/trends/scout/normalizers/`. Then save a few real items as fixtures in `server/tests/fixtures/scout/`.
+
+The fixtures there are currently **synthetic**. Phase S0 of `docs/PLAN-apify-trend-scout.md` replaces them with real actor output.
 
 ## Instagram recipes (Phase 3)
 

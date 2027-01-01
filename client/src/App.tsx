@@ -1,18 +1,29 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
-import { AdminPage } from './pages/AdminPage';
 import { AuthProvider, RequireAuth } from './components/Auth';
-import { DashboardPage } from './pages/DashboardPage';
-import { IdeaPage } from './pages/IdeaPage';
-import { IdeasPage } from './pages/IdeasPage';
 import { LandingPage } from './pages/LandingPage';
-import { LibraryPage } from './pages/LibraryPage';
 import { LoginPage } from './pages/LoginPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { StrategistPage } from './pages/StrategistPage';
-import { TrendsPage } from './pages/TrendsPage';
-import { TripPage } from './pages/TripPage';
-import { NewTripPage, TripsPage } from './pages/TripsPage';
+
+/*
+ * Route-level code splitting: the landing and login pages ship in the main bundle (first paint), every
+ * app page loads on demand. AppShell wraps its outlet in Suspense, so the sidebar stays while a page loads.
+ */
+const named = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) =>
+  lazy(() => load().then((m) => ({ default: m[name] })));
+
+const AccessibilityPage = named(() => import('./pages/AccessibilityPage'), 'AccessibilityPage');
+const AdminPage = named(() => import('./pages/AdminPage'), 'AdminPage');
+const DashboardPage = named(() => import('./pages/DashboardPage'), 'DashboardPage');
+const IdeaPage = named(() => import('./pages/IdeaPage'), 'IdeaPage');
+const IdeasPage = named(() => import('./pages/IdeasPage'), 'IdeasPage');
+const LibraryPage = named(() => import('./pages/LibraryPage'), 'LibraryPage');
+const SettingsPage = named(() => import('./pages/SettingsPage'), 'SettingsPage');
+const StrategistPage = named(() => import('./pages/StrategistPage'), 'StrategistPage');
+const TrendsPage = named(() => import('./pages/TrendsPage'), 'TrendsPage');
+const TripPage = named(() => import('./pages/TripPage'), 'TripPage');
+const TripsPage = named(() => import('./pages/TripsPage'), 'TripsPage');
+const NewTripPage = named(() => import('./pages/TripsPage'), 'NewTripPage');
 
 export default function App() {
   return (
@@ -21,6 +32,14 @@ export default function App() {
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/accessibility"
+            element={
+              <Suspense fallback={null}>
+                <AccessibilityPage />
+              </Suspense>
+            }
+          />
           <Route
             element={
               <RequireAuth>

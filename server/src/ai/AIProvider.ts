@@ -1,6 +1,7 @@
 import type {
   PhotoAnalysisOutput,
   RegenerateOutput,
+  ScoutClusterOutput,
   StrategistOutput,
   VideoAnalysisOutput,
 } from './schemas.js';
@@ -58,6 +59,14 @@ export interface StrategistInput {
   liveTrendsAvailable: boolean;
   existingIdeaTitles: string[];
   ideaCount: number;
+  /** The creator's stated and learned preferences (Settings, dismissals) */
+  preferences?: {
+    formats: string[];
+    tone: string | null;
+    avoidTopics: string[];
+    /** Idea categories dismissed repeatedly as "not my style" */
+    avoidCategories: string[];
+  };
   /** Deterministic fallback data for the mock provider */
   mockHints?: {
     refs: Array<{ ref: string; category: string; quality: number; description: string; isVideo: boolean }>;
@@ -74,6 +83,26 @@ export interface RegenerateInput {
   count: number;
 }
 
+/** A scouted Reel as the clusterer sees it (metrics, no media). */
+export interface ScoutClusterReel {
+  shortcode: string;
+  caption: string | null;
+  hashtags: string[];
+  durationSec: number | null;
+  plays: number | null;
+  viralRatio: number | null;
+  audioId: string | null;
+  audioTitle: string | null;
+  country: string | null;
+  keyword: string | null;
+}
+
+export interface ScoutClusterInput {
+  reels: ScoutClusterReel[];
+  maxFormats: number;
+  minSupport: number;
+}
+
 export interface AIProvider {
   readonly name: string;
   readonly isMock: boolean;
@@ -86,6 +115,8 @@ export interface AIProvider {
   embed(texts: string[], kind: 'document' | 'query'): Promise<AIResult<number[][]>>;
   generateStrategy(input: StrategistInput): Promise<AIResult<StrategistOutput>>;
   regenerate(input: RegenerateInput): Promise<AIResult<RegenerateOutput>>;
+  /** Groups viral Reels into repeatable formats (admin trend scout). Text only: no video is sent. */
+  clusterScoutReels(input: ScoutClusterInput): Promise<AIResult<ScoutClusterOutput>>;
 }
 
 export const EMBEDDING_DIMENSIONS = 768;

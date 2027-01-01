@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Film, ImageOff, MapPin, Mic, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Film, ImageOff, MapPin, Mic, Pause, Play, RotateCcw } from 'lucide-react';
 import { api, mediaUrl } from '../lib/api';
 import { range, ts } from '../lib/format';
 import type { MediaItem, VideoSegment } from '../lib/types';
 import { CropBadge, EnergyBadge, HookBadge, InstagramPanel } from './instagram';
-import { MockBadge, Pill, Spinner } from './ui';
+import { Dialog } from './overlay';
+import { cn, MockBadge, Pill, Skeleton } from './ui';
 
 export function MediaThumb({
   mediaId,
@@ -12,12 +13,15 @@ export function MediaThumb({
   alt,
   className = '',
   badge,
+  eager = false,
 }: {
   mediaId: string;
   mediaType: 'photo' | 'video';
   alt: string;
   className?: string;
   badge?: string;
+  /** Above-the-fold images (the page's likely largest paint) load right away with high priority */
+  eager?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   return (
@@ -27,16 +31,16 @@ export function MediaThumb({
           <ImageOff className="h-6 w-6" />
         </div>
       ) : (
-        <img src={mediaUrl.thumbnail(mediaId)} alt={alt} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+        <img src={mediaUrl.thumbnail(mediaId)} alt={alt} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} onError={() => setFailed(true)} className="h-full w-full object-cover" />
       )}
       {mediaType === 'video' && (
-        <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-charcoal/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-          <Film className="h-3 w-3" />
+        <span className="absolute bottom-1.5 left-1.5 inline-flex max-w-[calc(100%-12px)] items-center gap-1 overflow-hidden whitespace-nowrap rounded-md bg-charcoal/80 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
+          <Film className="h-3 w-3 shrink-0" aria-hidden />
           {badge}
         </span>
       )}
       {mediaType === 'photo' && badge && (
-        <span className="absolute bottom-1.5 left-1.5 rounded-md bg-charcoal/75 px-1.5 py-0.5 text-[10px] font-semibold text-white">{badge}</span>
+        <span className="absolute bottom-1.5 left-1.5 max-w-[calc(100%-12px)] truncate rounded-md bg-charcoal/80 px-1.5 py-0.5 text-[10px] font-semibold text-white">{badge}</span>
       )}
     </div>
   );
@@ -117,10 +121,14 @@ function SegmentRow({ seg, active, onPlay }: { seg: VideoSegment; active: boolea
   return (
     <button
       onClick={onPlay}
-      className={`w-full rounded-2xl border p-3 text-left transition ${active ? 'border-lavender-500 bg-lavender-50' : 'border-stone-200 hover:border-stone-300'}`}
+      aria-pressed={active}
+      className={`w-full rounded-xl border p-3 text-left transition ${active ? 'border-lavender-400 bg-lavender-50 ring-2 ring-lavender-100' : 'border-line bg-surface hover:border-line-strong'}`}
     >
       <div className="flex items-center gap-2">
-        <span className="rounded-md bg-charcoal px-1.5 py-0.5 font-mono text-[11px] text-white">{range(seg.startSec, seg.endSec)}</span>
+        <span className="inline-flex items-center gap-1 rounded-md bg-charcoal px-1.5 py-0.5 font-mono text-[11px] text-white">
+          <Play className="h-2.5 w-2.5" aria-hidden />
+          {range(seg.startSec, seg.endSec)}
+        </span>
         <span className="text-xs text-muted">quality {seg.qualityScore}</span>
         {seg.cameraMovement && <span className="text-xs text-muted">· {seg.cameraMovement}</span>}
         <EnergyBadge energy={seg.energy} />
@@ -150,7 +158,7 @@ function SegmentRow({ seg, active, onPlay }: { seg: VideoSegment; active: boolea
 export function PreviewUnavailable({ media }: { media: Pick<MediaItem, 'status' | 'previewsExpiredAt' | 'provider'> }) {
   if (media.previewsExpiredAt) {
     return (
-      <div className="rounded-2xl border border-dashed border-stone-300 bg-stone-50 p-6 text-center text-sm text-muted">
+      <div className="rounded-xl border border-dashed border-line-strong bg-canvas p-6 text-center text-sm text-muted">
         <p className="font-medium text-charcoal">Preview removed after 30 days</p>
         <p className="mt-1">
           To respect Google Photos’ data rules, I only keep previews for 30 days. Everything I learned about this moment is still here.
@@ -159,55 +167,129 @@ export function PreviewUnavailable({ media }: { media: Pick<MediaItem, 'status' 
       </div>
     );
   }
-  return <div className="rounded-2xl bg-stone-100 p-10 text-center text-sm text-muted">Preview not ready yet ({media.status}).</div>;
+  return <div className="rounded-xl bg-sunken p-10 text-center text-sm text-muted">Preview not ready yet ({media.status}).</div>;
 }
 
 /** Full view of one media item: preview, every detected segment, and the analysis (detected vs assumed). */
-export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { mediaId: string; initialSegmentId?: string | null; onClose: () => void }) {
+/** Desktop filmstrip of the neighbours being browsed (hidden thumbnails slow people down in galleries). */
+function Filmstrip({ ids, current, onPick }: { ids: string[]; current: number; onPick: (id: string) => void }) {
+  const start = Math.max(0, Math.min(current - 5, ids.length - 11));
+  const shown = ids.slice(start, start + 11);
+  return (
+    <ol className="-mt-1 mb-4 hidden justify-center gap-1.5 md:flex" aria-label="Nearby items">
+      {shown.map((id, i) => {
+        const n = start + i;
+        const on = n === current;
+        return (
+          <li key={id}>
+            <button
+              onClick={() => onPick(id)}
+              aria-current={on}
+              aria-label={`Item ${n + 1} of ${ids.length}`}
+              className={cn('block overflow-hidden rounded-md transition', on ? 'ring-2 ring-lavender-500 ring-offset-1' : 'opacity-60 hover:opacity-100')}
+            >
+              <img src={mediaUrl.thumbnail(id)} alt="" loading="lazy" className="h-11 w-11 object-cover" />
+            </button>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export function MediaDetailModal({
+  mediaId,
+  initialSegmentId,
+  onClose,
+  nav,
+}: {
+  mediaId: string;
+  initialSegmentId?: string | null;
+  onClose: () => void;
+  /** Lightbox navigation (photo-library pattern): the ordered ids being browsed, and how to open another. */
+  nav?: { ids: string[]; onChange: (id: string) => void };
+}) {
   const [media, setMedia] = useState<MediaItem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [active, setActive] = useState<string | null>(initialSegmentId ?? null);
+  const index = nav ? nav.ids.indexOf(mediaId) : -1;
+  const prevId = nav && index > 0 ? nav.ids[index - 1] : null;
+  const nextId = nav && index >= 0 && index < nav.ids.length - 1 ? nav.ids[index + 1] : null;
 
   useEffect(() => {
+    setMedia(null);
+    setError(null);
+    setActive(initialSegmentId ?? null);
     api.getMedia(mediaId).then(setMedia).catch((e: Error) => setError(e.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaId]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    if (!nav) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('input, textarea, select, video')) return;
+      if (e.key === 'ArrowLeft' && prevId) nav.onChange(prevId);
+      if (e.key === 'ArrowRight' && nextId) nav.onChange(nextId);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
+  }, [nav, prevId, nextId]);
   const seg = media?.segments?.find((s) => s.id === active) ?? null;
   const a = media?.analysis;
+  const meta = media
+    ? [
+        media.mediaType === 'video' ? `Video · ${ts(media.durationSec)}` : 'Photo',
+        media.width ? `${media.width}×${media.height}` : null,
+        media.capturedAt ? new Date(media.capturedAt).toLocaleString() : null,
+        media.provider === 'google_photos' ? 'from Google Photos' : 'uploaded',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : undefined;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-charcoal/50 p-4 sm:p-8" role="dialog" aria-modal="true" onClick={onClose}>
-      <div className="w-full max-w-5xl rounded-3xl bg-canvas p-5 shadow-card sm:p-7" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="truncate text-lg font-bold">{media?.filename ?? 'Loading…'}</h2>
-            {media && (
-              <p className="text-xs text-muted">
-                {media.mediaType === 'video' ? `Video · ${ts(media.durationSec)}` : 'Photo'}
-                {media.width ? ` · ${media.width}×${media.height}` : ''}
-                {media.capturedAt ? ` · ${new Date(media.capturedAt).toLocaleString()}` : ''}
-                {media.provider === 'google_photos' ? ' · from Google Photos' : ' · uploaded'}
-              </p>
-            )}
+    <Dialog open onClose={onClose} size="xl" title={<span className="block truncate">{media?.filename ?? 'Loading…'}</span>} description={meta}>
+      <div>
+        {nav && nav.ids.length > 1 && (
+          <div className="-mt-1 mb-4 flex items-center justify-between gap-3">
+            <button
+              onClick={() => prevId && nav.onChange(prevId)}
+              disabled={!prevId}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted hover:bg-stone-100 hover:text-charcoal disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" aria-hidden /> Previous
+            </button>
+            <span className="tabular text-xs text-muted" aria-live="polite">
+              {index + 1} of {nav.ids.length} · use ← → to browse
+            </span>
+            <button
+              onClick={() => nextId && nav.onChange(nextId)}
+              disabled={!nextId}
+              className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-muted hover:bg-stone-100 hover:text-charcoal disabled:opacity-40"
+            >
+              Next <ChevronRight className="h-4 w-4" aria-hidden />
+            </button>
           </div>
-          <button onClick={onClose} className="rounded-full p-2 hover:bg-stone-200" aria-label="Close">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+        )}
+        {nav && nav.ids.length > 1 && <Filmstrip ids={nav.ids} current={index} onPick={nav.onChange} />}
         {error && <p className="text-sm text-red-700">{error}</p>}
-        {!media && !error && <Spinner />}
+        {!media && !error && (
+          <div className="grid gap-6 lg:grid-cols-5" role="status" aria-label="Loading media">
+            <Skeleton className="aspect-video rounded-xl lg:col-span-3" />
+            <div className="space-y-3 lg:col-span-2">
+              <Skeleton className="h-5 w-2/3" />
+              <Skeleton className="h-20 w-full" />
+              <Skeleton className="h-32 w-full" />
+            </div>
+          </div>
+        )}
         {media && (
           <div className="grid gap-6 lg:grid-cols-5">
             <div className="space-y-4 lg:col-span-3">
               {media.mediaType === 'video' && media.previewKey ? (
                 <ClipPlayer key={active ?? 'whole'} mediaId={media.id} start={seg?.startSec ?? null} end={seg?.endSec ?? null} autoPlay={Boolean(seg)} />
               ) : media.previewKey ? (
-                <img src={mediaUrl.preview(media.id)} alt={a?.description ?? media.filename} className="w-full rounded-2xl object-contain" />
+                <img src={mediaUrl.preview(media.id)} alt={a?.description ?? media.filename} className="max-h-[60vh] w-full rounded-xl bg-sunken object-contain" />
               ) : (
                 <PreviewUnavailable media={media} />
               )}
@@ -224,7 +306,7 @@ export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { media
             </div>
             <div className="space-y-4 lg:col-span-2">
               {!a ? (
-                <p className="rounded-2xl bg-stone-100 p-4 text-sm text-muted">
+                <p className="rounded-xl bg-sunken p-4 text-sm text-muted">
                   {media.analysisStatus === 'failed' ? `Analysis failed: ${media.error}` : `Analysis ${media.analysisStatus}…`}
                 </p>
               ) : (
@@ -238,7 +320,7 @@ export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { media
                   </div>
                   <p className="text-sm leading-relaxed text-charcoal">{a.description}</p>
                   <InstagramPanel a={a} />
-                  <div className="rounded-2xl border border-stone-200 bg-surface p-3 text-sm">
+                  <div className="rounded-xl border border-line bg-surface p-3.5 text-sm">
                     <div className="flex items-center gap-1.5 font-medium">
                       <MapPin className="h-4 w-4 text-lavender-600" /> Location
                     </div>
@@ -272,7 +354,7 @@ export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { media
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Caption & POV ideas</div>
                       <ul className="space-y-1 text-sm">
                         {[...(a.data.caption_ideas ?? []), ...(a.data.pov_ideas ?? [])].map((c) => (
-                          <li key={c} className="rounded-xl bg-surface px-3 py-2">
+                          <li key={c} className="rounded-lg border border-line bg-canvas px-3 py-2">
                             “{c}”
                           </li>
                         ))}
@@ -280,7 +362,7 @@ export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { media
                     </div>
                   )}
                   {(a.transcript || a.data.audio) && (
-                    <div className="rounded-2xl border border-stone-200 bg-surface p-3 text-sm">
+                    <div className="rounded-xl border border-line bg-surface p-3.5 text-sm">
                       <div className="flex items-center gap-1.5 font-medium">
                         <Mic className="h-4 w-4 text-lavender-600" /> Audio
                       </div>
@@ -300,6 +382,6 @@ export function MediaDetailModal({ mediaId, initialSegmentId, onClose }: { media
           </div>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

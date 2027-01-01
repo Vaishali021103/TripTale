@@ -1,6 +1,9 @@
 import type {
   AlbumLinkAssessment,
   ContentIdea,
+  DismissReason,
+  JobsSummary,
+  UserPreferences,
   Health,
   MediaItem,
   MediaSource,
@@ -12,11 +15,25 @@ import type {
   Timeline,
   RadarCreator,
   RadarPost,
+  RisingAudio,
+  ScoutKind,
+  ScoutReel,
+  ScoutStatus,
   Trend,
   TrendFit,
   Trip,
   TripStats,
 } from './types';
+
+/**
+ * Tells the app-wide jobs indicator that background work just started, so it checks right away
+ * (and knows which strategist run to announce) instead of waiting for its next slow poll.
+ */
+export const JOBS_EVENT = 'triptale:jobs-changed';
+function jobsChanged<T>(r: T, runId?: string): T {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(JOBS_EVENT, { detail: { runId } }));
+  return r;
+}
 
 export class ApiError extends Error {
   constructor(
@@ -38,6 +55,43 @@ function qs(q?: Query): string {
   return s ? `?${s}` : '';
 }
 
+/**
+ * Turns transport failures and generic server errors into plain language a person can act on.
+ * Messages the server wrote for people (AppError) pass through unchanged.
+ */
+/** Zod's field errors, said plainly: "Description needs at least 10 characters." */
+export function validationMessage(details: unknown): string | null {
+  const fields = (details as { fieldErrors?: Record<string, string[]> } | undefined)?.fieldErrors;
+  if (!fields) return null;
+  const plain = (m: string) => {
+    const min = m.match(/>=\s?(\d+) characters/);
+    if (min) return `needs at least ${min[1]} characters`;
+    const max = m.match(/<=\s?(\d+) characters/);
+    if (max) return `can be at most ${max[1]} characters`;
+    if (/url/i.test(m)) return 'needs to be a valid https link';
+    if (/Required|received undefined/i.test(m)) return 'is required';
+    return m.charAt(0).toLowerCase() + m.slice(1);
+  };
+  const name = (f: string) => {
+    const words = f.replace(/([A-Z])/g, ' $1').toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  };
+  const parts = Object.entries(fields)
+    .filter(([, msgs]) => msgs?.length)
+    .map(([f, msgs]) => `${name(f)} ${plain(msgs[0])}.`);
+  return parts.length ? parts.join(' ') : null;
+}
+
+export function friendlyMessage(status: number, code: string, message: string | undefined, details?: unknown): string {
+  if (status === 0) return 'Can’t reach TripTale. Check your internet connection, then try again.';
+  if (status === 429) return 'That was a lot of requests in a short time. Wait a minute, then try again.';
+  if (status === 401 && !message) return 'Your session has ended. Sign in again to continue.';
+  if (code === 'VALIDATION_ERROR') return validationMessage(details) ?? 'Some of that input wasn’t accepted. Check the fields and try again.';
+  if (status >= 502 && status <= 504) return 'TripTale is restarting or briefly unavailable. Try again in a moment.';
+  if (status >= 500) return 'Something went wrong on our side. Your work is saved; try again in a moment.';
+  return message ?? `That didn’t work (error ${status}). Try again.`;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${url}`, {
     method,
@@ -48,11 +102,17 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
+  }).catch(() => {
+    throw new ApiError(friendlyMessage(0, 'NETWORK', undefined), 0, 'NETWORK');
   });
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new ApiError(data?.error?.message ?? `Request failed (${res.status})`, res.status, data?.error?.code ?? 'ERROR');
+    // A 5xx without our JSON error body came from a proxy or gateway, not the API: the API isn't reachable
+    const gateway = res.status >= 500 && !data?.error;
+    const status = gateway ? 503 : res.status;
+    const code = gateway ? 'UNAVAILABLE' : data?.error?.code ?? 'ERROR';
+    throw new ApiError(friendlyMessage(status, code, data?.error?.message, data?.error?.details), status, code);
   }
   return data as T;
 }
@@ -84,7 +144,16 @@ export const api = {
       trips: Trip[];
       recentIdeas: ContentIdea[];
       activity: ProcessingEvent[];
+      jobs: JobsSummary;
+      preferences: UserPreferences;
+      toReview: number;
+      activation: { trip: boolean; media: boolean; analyzed: boolean; idea: boolean };
+      leftovers: Array<{ tripId: string; tripName: string; ideas: number }>;
     }>('/dashboard'),
+  jobs: () => get<JobsSummary>('/jobs'),
+  resetLearned: () => del<{ preferences: UserPreferences }>('/account/preferences/learned').then((r) => r.preferences),
+  savePreferences: (body: Partial<Pick<UserPreferences, 'platforms' | 'postsPerWeek' | 'goal' | 'formats' | 'tone' | 'avoidTopics'>>) =>
+    patch<{ preferences: UserPreferences }>('/account/preferences', body).then((r) => r.preferences),
 
   listTrips: () => get<{ trips: Trip[] }>('/trips').then((r) => r.trips),
   createTrip: (body: { name: string; destination: string; description: string; startDate: string | null; endDate: string | null; albumUrl: string | null }) =>
@@ -95,9 +164,16 @@ export const api = {
     patch<{ trip: Trip; albumLink: AlbumLinkAssessment | null }>(`/trips/${id}`, body),
   deleteTrip: (id: string) => del<void>(`/trips/${id}`),
   progress: (id: string) =>
-    get<{ stats: TripStats; sources: MediaSource[]; latestRun: StrategistRun | null; events: ProcessingEvent[] }>(`/trips/${id}/progress`),
+    get<{
+      stats: TripStats;
+      sources: MediaSource[];
+      latestRun: StrategistRun | null;
+      events: ProcessingEvent[];
+      discoveries: Array<{ category: string; count: number }>;
+      recentlyAnalyzed: Array<{ mediaId: string; mediaType: 'photo' | 'video'; filename: string }>;
+    }>(`/trips/${id}/progress`),
   timeline: (id: string) => get<Timeline>(`/trips/${id}/timeline`),
-  resume: (id: string) => post<{ queuedProcessing: number; queuedAnalysis: number }>(`/trips/${id}/resume`),
+  resume: (id: string) => post<{ queuedProcessing: number; queuedAnalysis: number }>(`/trips/${id}/resume`).then((r) => jobsChanged(r)),
 
   startPicker: (tripId: string) => post<{ source: MediaSource; pickerUri: string }>(`/trips/${tripId}/google-photos/sessions`),
   pollPicker: (tripId: string, sourceId: string) =>
@@ -115,32 +191,37 @@ export const api = {
       xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
       xhr.onload = () => {
         const data = JSON.parse(xhr.responseText || '{}');
-        if (xhr.status >= 200 && xhr.status < 300) resolve(data);
+        if (xhr.status >= 200 && xhr.status < 300) resolve(jobsChanged(data));
         else reject(new ApiError(data?.error?.message ?? 'Upload failed', xhr.status, data?.error?.code ?? 'UPLOAD_FAILED'));
       };
-      xhr.onerror = () => reject(new ApiError('Network error during upload', 0, 'NETWORK'));
+      xhr.onerror = () => reject(new ApiError('The upload stopped because the connection dropped. Check your internet, then upload the remaining files again.', 0, 'NETWORK'));
       xhr.send(form);
     });
   },
 
-  listMedia: (q: { tripId?: string; mediaType?: string; category?: string; status?: string; limit?: number; offset?: number }) =>
+  listMedia: (q: { tripId?: string; mediaType?: string; category?: string; status?: string; used?: 'true' | 'false'; limit?: number; offset?: number }) =>
     get<{ items: MediaItem[]; total: number }>('/media', q),
   getMedia: (id: string) => get<{ media: MediaItem }>(`/media/${id}`).then((r) => r.media),
-  retryMedia: (id: string) => post<{ media: MediaItem }>(`/media/${id}/retry`),
+  retryMedia: (id: string) => post<{ media: MediaItem }>(`/media/${id}/retry`).then((r) => jobsChanged(r)),
   deleteMedia: (id: string) => del<void>(`/media/${id}`),
   search: (q: Query) => get<{ hits: SearchHit[]; semantic: boolean }>('/media/search', q),
 
   strategist: (tripId: string) => get<StrategistView>(`/strategist/trips/${tripId}`),
-  runStrategist: (tripId: string) => post<{ run: StrategistRun; alreadyRunning?: boolean }>(`/strategist/trips/${tripId}/runs`),
+  runStrategist: (tripId: string) =>
+    post<{ run: StrategistRun; alreadyRunning?: boolean }>(`/strategist/trips/${tripId}/runs`).then((r) => jobsChanged(r, r.run?.id)),
 
   listIdeas: (q: Query) =>
     get<{ ideas: ContentIdea[]; counts: { total: number; saved: number; planned: number; completed: number; favorites: number } }>('/ideas', q),
   getIdea: (id: string) => get<{ idea: ContentIdea; shotList: string }>(`/ideas/${id}`),
-  updateIdea: (id: string, body: { status?: string; isFavorite?: boolean }) => patch<{ idea: ContentIdea }>(`/ideas/${id}`, body).then((r) => r.idea),
+  updateIdea: (id: string, body: { status?: string; isFavorite?: boolean; plannedFor?: string | null; dismissReason?: DismissReason }) =>
+    patch<{ idea: ContentIdea }>(`/ideas/${id}`, body).then((r) => r.idea),
   regenerate: (id: string, field: 'hook' | 'caption' | 'pov', instruction?: string) =>
     post<{ options: string[]; isMock: boolean }>(`/ideas/${id}/regenerate`, { field, instruction }),
-  applyField: (id: string, field: 'hook' | 'caption' | 'pov', value: string) =>
-    post<{ idea: ContentIdea }>(`/ideas/${id}/apply`, { field, value }).then((r) => r.idea),
+  /** source 'user' when the person typed the text; 'ai' when they picked an AI option */
+  applyField: (id: string, field: 'hook' | 'caption' | 'pov', value: string, source: 'ai' | 'user' = 'ai') =>
+    post<{ idea: ContentIdea }>(`/ideas/${id}/apply`, { field, value, source }).then((r) => r.idea),
+  trimClip: (id: string, clipId: string, range: { startSec: number; endSec: number } | { restore: true }) =>
+    patch<{ idea: ContentIdea }>(`/ideas/${id}/clips/${clipId}`, range).then((r) => r.idea),
 
   listTrends: (q?: Query) =>
     get<{ trends: Trend[]; fits: Record<string, TrendFit> | null; liveDataAvailable: boolean }>('/trends', q),
@@ -153,6 +234,7 @@ export const api = {
       get<{
         trends: { active: number; draft: number; suggested: number; archived: number; live_verified: number };
         radar: { configured: boolean; outlierRatio: number; creators: number; active: number; newOutliers: number };
+        scout: { configured: boolean; newViral: number; drafts: number; alerts: number };
         liveSources: Array<{ id: string; label: string; available: boolean }>;
         verifiedDays: number;
       }>('/admin/overview'),
@@ -169,6 +251,16 @@ export const api = {
     queue: (status = 'new') => get<{ posts: RadarPost[] }>('/admin/radar/queue', { status }).then((r) => r.posts),
     setPostStatus: (id: string, status: 'new' | 'reviewed' | 'ignored') => patch<unknown>(`/admin/radar/posts/${id}`, { status }),
     trendFromPost: (id: string) => post<{ trend: Trend }>(`/admin/radar/posts/${id}/trend`).then((r) => r.trend),
+    scout: {
+      status: () => get<ScoutStatus>('/admin/scout'),
+      run: (kind: ScoutKind) => post<{ queued: boolean; jobId: string }>('/admin/scout/run', { kind }),
+      reels: (q?: Query) => get<{ reels: ScoutReel[]; viralRatio: number }>('/admin/scout/reels', q).then((r) => r.reels),
+      setReelStatus: (id: string, status: 'new' | 'reviewed' | 'ignored') => patch<unknown>(`/admin/scout/reels/${id}`, { status }),
+      trendFromReel: (id: string) => post<{ trend: Trend }>(`/admin/scout/reels/${id}/trend`).then((r) => r.trend),
+      audio: (country?: string) => get<{ audio: RisingAudio[] }>('/admin/scout/audio', { country, limit: 30 }).then((r) => r.audio),
+      suggestions: () => get<{ suggestions: Array<{ trend: Trend; reels: ScoutReel[] }> }>('/admin/scout/suggestions').then((r) => r.suggestions),
+      suggest: () => post<{ drafts: Trend[]; considered: number; dropped: number; isMock: boolean }>('/admin/scout/suggest'),
+    },
   },
 
   settings: () =>

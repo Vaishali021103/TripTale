@@ -19,8 +19,27 @@ export interface GoogleConnection {
   lastError?: string | null;
 }
 
+export interface UserPreferences {
+  platforms: Array<'instagram' | 'tiktok' | 'youtube'>;
+  postsPerWeek: number | null;
+  goal: 'recap' | 'grow' | null;
+  answeredAt: string | null;
+  formats?: Array<'reel' | 'carousel' | 'story' | 'post' | 'series'>;
+  tone?: 'warm' | 'funny' | 'calm' | 'bold' | null;
+  avoidTopics?: string[];
+  learned?: { notMyStyle: Record<string, number> };
+}
+
+export type DismissReason = 'not_my_style' | 'footage_weak' | 'already_posted' | 'not_now';
+
+export interface JobsSummary {
+  trips: Array<{ tripId: string; tripName: string; importing: boolean; total: number; processing: number; analyzing: number; analyzed: number }>;
+  runs: Array<{ id: string; tripId: string; tripName: string; status: 'queued' | 'running' | 'completed' | 'failed'; completedAt: string | null; ideas: number }>;
+}
+
 export interface MeResponse {
   user: User | null;
+  preferences?: UserPreferences;
   google?: GoogleConnection;
   auth: { devLogin: boolean; google: boolean };
 }
@@ -135,6 +154,8 @@ export interface VideoSegment {
 export interface MediaItem {
   id: string;
   tripId: string;
+  /** Ideas (not dismissed) that use this item */
+  ideaCount?: number;
   filename: string;
   mediaType: MediaType;
   mimeType: string;
@@ -213,6 +234,9 @@ export interface IdeaClip {
   transition: string | null;
   sticker: { type: string; prompt: string; options: string[] } | null;
   crop: { target: '9x16' | '4x5'; score: number; safe: boolean; center: number; axis: 'x' | 'y' | 'none' } | null;
+  /** The AI's original range, set once the user trims the clip */
+  aiStartSec?: number | null;
+  aiEndSec?: number | null;
   warning: string | null;
 }
 
@@ -257,6 +281,11 @@ export interface ContentIdea {
   isFavorite: boolean;
   isMock: boolean;
   history: Array<{ field: string; value: string; replacedAt: string }>;
+  /** Day the person plans to post (YYYY-MM-DD) */
+  plannedFor?: string | null;
+  dismissReason?: DismissReason | null;
+  /** Fields that hold the user's own text rather than AI output (older servers omit it) */
+  editedFields?: Array<'hook' | 'caption' | 'pov'>;
   /** Empty object for ideas created before recipes existed */
   recipe: Recipe | Record<string, never>;
   warnings: string[];
@@ -278,6 +307,8 @@ export interface StrategistRun {
 }
 
 export interface StrategistView {
+  /** What a run costs against the rolling daily budget; failed runs are refunded */
+  cost?: { isMock: boolean; estimatedTokens: number | null; usedToday: number; budget: number };
   trip: Trip;
   latestRun: StrategistRun | null;
   lastCompletedRun: StrategistRun | null;
@@ -397,6 +428,86 @@ export interface RadarPost {
   outlierRatio: number | null;
   status: 'new' | 'reviewed' | 'converted' | 'ignored';
   trendId: string | null;
+}
+
+export type ScoutKind = 'trending_audio' | 'trending_reels' | 'reels_search';
+
+export interface ScoutRun {
+  id: string;
+  kind: ScoutKind;
+  actorId: string;
+  input: Record<string, unknown>;
+  status: 'running' | 'succeeded' | 'failed' | 'skipped_budget';
+  itemsTotal: number;
+  itemsValid: number;
+  costUsd: number;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+}
+
+export interface ScoutStatus {
+  enabled: boolean;
+  configured: boolean;
+  missing: string[];
+  budget: { monthlyUsd: number; maxPerRunUsd: number; usedThisMonthUsd: number; remainingUsd: number };
+  countries: string[];
+  keywords: string[];
+  viralRatio: number;
+  retentionDays: number;
+  actors: Record<ScoutKind, string>;
+  scanKinds: ScoutKind[];
+  health: Array<{
+    kind: ScoutKind;
+    actorId: string;
+    state: 'ok' | 'degraded' | 'failing' | 'unknown';
+    validRate: number | null;
+    message: string | null;
+    inputOverride: string | null;
+    lastRunAt: string | null;
+  }>;
+  lastRuns: ScoutRun[];
+}
+
+export interface ScoutReel {
+  id: string;
+  shortcode: string;
+  permalink: string;
+  caption: string | null;
+  hashtags: string[];
+  creatorUsername: string | null;
+  creatorFollowers: number | null;
+  plays: number | null;
+  likes: number | null;
+  durationSec: number | null;
+  postedAt: string | null;
+  audioTitle: string | null;
+  audioArtist: string | null;
+  audioTrending: boolean | null;
+  source: 'trending' | 'search' | 'audio_example';
+  country: string | null;
+  keyword: string | null;
+  viralRatio: number | null;
+  velocityRel: number | null;
+  isTravel: boolean;
+  isViral: boolean;
+  status: 'new' | 'reviewed' | 'converted' | 'ignored';
+  trendId: string | null;
+}
+
+export interface RisingAudio {
+  audioId: string;
+  title: string;
+  artist: string | null;
+  country: string;
+  reelCount: number | null;
+  previousReelCount: number | null;
+  growth: number | null;
+  growthPct: number | null;
+  isNew: boolean;
+  trendingFlag: boolean | null;
+  exampleUrls: string[];
+  observedAt: string;
 }
 
 export interface Health {

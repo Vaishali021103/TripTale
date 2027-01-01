@@ -8,7 +8,9 @@ import { childLogger } from '../lib/logger.js';
 import { formatTimestamp } from '../media/segments.js';
 import { describeRequirements } from '../trends/requirements.js';
 import { freshnessOf, trendsForTrip, type TrendMatch } from '../trends/trendService.js';
-import type { Trend, Trip } from '../types/domain.js';
+import type { Trend, Trip, UserPreferences } from '../types/domain.js';
+import { usersRepo } from '../db/repos/users.js';
+import { usageRepo } from '../db/repos/usage.js';
 import { AppError } from '../utils/AppError.js';
 import { buildCatalog, toFootage, type Catalog } from './catalog.js';
 import { groundClips, humanizeRefs, resolveRef, type GroundedClip } from './grounding.js';
@@ -53,6 +55,30 @@ export function formatTrendLines(matches: TrendMatch[]): { text: string; byRef: 
   return { text: lines.join('\n'), byRef };
 }
 
+/** A category dismissed as "not my style" this many times stops being suggested. */
+export const NOT_MY_STYLE_LIMIT = 2;
+
+/**
+ * Applies the creator's preferences to generated ideas deterministically (the prompt asks too, but the
+ * model can ignore it). Avoided topics and learned categories are hard rules; the format list is relaxed
+ * only if it would leave nothing.
+ */
+export function applyPreferences<T extends { raw: Pick<StrategistIdeaOutput, 'format' | 'category' | 'title' | 'concept' | 'caption'> }>(
+  ideas: T[],
+  prefs: Pick<UserPreferences, 'formats' | 'avoidTopics'>,
+  avoidCategories: string[]
+): { kept: T[]; removed: number } {
+  const topics = prefs.avoidTopics.map((t) => t.trim().toLowerCase()).filter(Boolean);
+  const allowed = ideas.filter((p) => {
+    if (avoidCategories.includes(p.raw.category)) return false;
+    const text = `${p.raw.title} ${p.raw.concept} ${p.raw.caption}`.toLowerCase();
+    return !topics.some((t) => text.includes(t));
+  });
+  const byFormat = prefs.formats.length ? allowed.filter((p) => (prefs.formats as string[]).includes(p.raw.format)) : allowed;
+  const kept = byFormat.length ? byFormat : allowed;
+  return { kept, removed: ideas.length - kept.length };
+}
+
 interface PreparedIdea {
   raw: StrategistIdeaOutput;
   clips: GroundedClip[];
@@ -67,6 +93,8 @@ export async function runStrategist(runId: string): Promise<void> {
   if (!trip) throw new UnrecoverableError('Trip not found');
   await runsRepo.update(runId, { status: 'running', error: null });
   const provider = getAIProvider();
+  // Set once the model has been paid for in this attempt; refunded if the run then fails
+  let charged: { model: string; usage: { inputTokens: number; outputTokens: number; totalTokens: number } } | null = null;
 
   try {
     const catalog = await buildCatalog(trip.id);
@@ -76,6 +104,11 @@ export async function runStrategist(runId: string): Promise<void> {
     const { matches, liveAvailable } = await trendsForTrip(toFootage(catalog.entries));
     const trendLines = formatTrendLines(matches);
     const ideaCount = Math.min(12, Math.max(4, Math.floor(catalog.entries.length / 3)));
+    const prefs = await usersRepo.getPreferences(trip.userId);
+    const avoidCategories = Object.entries(prefs.learned?.notMyStyle ?? {})
+      .filter(([, n]) => n >= NOT_MY_STYLE_LIMIT)
+      .map(([c]) => c);
+    const existingIdeaTitles = [...(await ideasRepo.listTitlesForTrip(trip.id)), ...(await ideasRepo.listAlreadyPostedTitles(trip.id))];
 
     const res = await metered({ userId: trip.userId, tripId: trip.id, operation: 'strategist' }, (p) =>
       p.generateStrategy({
@@ -83,14 +116,16 @@ export async function runStrategist(runId: string): Promise<void> {
         catalog: catalog.text,
         trends: trendLines.text,
         liveTrendsAvailable: liveAvailable,
-        existingIdeaTitles: [],
+        existingIdeaTitles,
         ideaCount,
+        preferences: { formats: prefs.formats, tone: prefs.tone, avoidTopics: prefs.avoidTopics, avoidCategories },
         mockHints: {
           refs: catalog.entries.map((e) => ({ ref: e.ref, category: e.category, quality: e.quality, description: e.description, isVideo: e.mediaType === 'video' })),
           trendRefs: [...trendLines.byRef.entries()].map(([ref, m]) => ({ ref, title: m.trend.title, category: m.trend.category })),
         },
       })
     );
+    charged = { model: res.model, usage: res.usage };
     const out = res.result;
 
     // Grounding: drop every clip that doesn't map to real media / valid timestamps
@@ -120,6 +155,9 @@ export async function runStrategist(runId: string): Promise<void> {
       if (!compiled.clips.length) continue;
       prepared.push({ raw, clips: g.clips, trend, compiled });
     }
+
+    const filtered = applyPreferences(prepared, prefs, avoidCategories);
+    prepared.splice(0, prepared.length, ...filtered.kept);
 
     const hiddenGems = out.hidden_gems
       .map((h) => ({ entry: resolveRef(h.ref, catalog), reason: h.reason }))
@@ -209,8 +247,23 @@ export async function runStrategist(runId: string): Promise<void> {
       `Your strategist found ${ideas.length} content idea${ideas.length === 1 ? '' : 's'}` +
         (droppedRefs ? ` (${droppedRefs} unverifiable clip reference${droppedRefs === 1 ? '' : 's'} removed)` : '')
     );
-    log.info({ runId, ideas: ideas.length, droppedRefs }, 'Strategist run completed');
+    log.info({ runId, ideas: ideas.length, droppedRefs, filteredByPreferences: filtered.removed }, 'Strategist run completed');
   } catch (err) {
+    // Never charge for a run that didn't deliver: give back what this attempt used
+    if (charged && charged.usage.totalTokens > 0) {
+      await usageRepo
+        .record({
+          userId: trip.userId,
+          tripId: trip.id,
+          operation: 'strategist_refund',
+          provider: provider.name,
+          model: charged.model,
+          inputTokens: -charged.usage.inputTokens,
+          outputTokens: -charged.usage.outputTokens,
+          totalTokens: -charged.usage.totalTokens,
+        })
+        .catch((e: Error) => log.warn({ err: e.message }, 'Could not record refund'));
+    }
     await runsRepo.update(runId, { status: 'failed', error: (err as Error).message.slice(0, 500) });
     await eventsRepo.log(trip.id, 'strategist', `Strategist run failed: ${(err as Error).message}`, { level: 'error' });
     throw err;
@@ -245,10 +298,16 @@ export async function regenerateIdeaField(
   return { options: res.result.options, isMock: getAIProvider().isMock };
 }
 
-export async function applyIdeaField(userId: string, ideaId: string, field: 'hook' | 'caption' | 'pov', value: string) {
+export async function applyIdeaField(
+  userId: string,
+  ideaId: string,
+  field: 'hook' | 'caption' | 'pov',
+  value: string,
+  source: 'ai' | 'user' = 'ai'
+) {
   const idea = await ideasRepo.getForUser(ideaId, userId);
   if (!idea) throw new AppError('Idea not found', 404, 'IDEA_NOT_FOUND');
-  await ideasRepo.replaceField(ideaId, userId, field, value, idea[field] ?? '');
+  await ideasRepo.replaceField(ideaId, userId, field, value, idea[field] ?? '', source);
   return ideasRepo.getForUser(ideaId, userId);
 }
 

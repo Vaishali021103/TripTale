@@ -7,12 +7,14 @@ import {
   type AIResult,
   type PhotoInput,
   type RegenerateInput,
+  type ScoutClusterInput,
   type StrategistInput,
   type VideoInput,
 } from '../AIProvider.js';
 import type {
   PhotoAnalysisOutput,
   RegenerateOutput,
+  ScoutClusterOutput,
   StrategistIdeaOutput,
   StrategistOutput,
   VideoAnalysisOutput,
@@ -247,5 +249,42 @@ export class MockProvider implements AIProvider {
       usage: ZERO,
       model: this.model,
     };
+  }
+
+  /**
+   * Deterministic stand-in: groups Reels by shared audio, then by their most common hashtag. Says
+   * plainly that no AI read them, so a mock draft is never mistaken for analysis.
+   */
+  async clusterScoutReels(input: ScoutClusterInput): Promise<AIResult<ScoutClusterOutput>> {
+    const groups = new Map<string, { label: string; audioId: string | null; codes: string[] }>();
+    const tagCount = new Map<string, number>();
+    for (const r of input.reels) for (const t of r.hashtags) tagCount.set(t, (tagCount.get(t) ?? 0) + 1);
+    for (const r of input.reels) {
+      const tag = [...r.hashtags].sort((a, b) => (tagCount.get(b) ?? 0) - (tagCount.get(a) ?? 0) || a.localeCompare(b))[0];
+      const key = r.audioId ? `audio:${r.audioId}` : tag ? `tag:${tag}` : null;
+      if (!key) continue;
+      const g = groups.get(key) ?? { label: r.audioId ? (r.audioTitle ?? r.audioId) : `#${tag}`, audioId: r.audioId, codes: [] };
+      g.codes.push(r.shortcode);
+      groups.set(key, g);
+    }
+    const formats = [...groups.values()]
+      .filter((g) => g.codes.length >= input.minSupport)
+      .sort((a, b) => b.codes.length - a.codes.length || a.label.localeCompare(b.label))
+      .slice(0, input.maxFormats)
+      .map((g) => ({
+        title: `[Mock] Reels using ${g.label}`.slice(0, 120),
+        description: `[Mock grouping, no AI used] ${g.codes.length} viral Reels share ${g.audioId ? 'this sound' : 'this hashtag'}. Watch them and describe the real format before publishing.`,
+        category: 'cinematic' as const,
+        format: 'reel' as const,
+        hook_examples: [],
+        structure: null,
+        pacing: null,
+        text_pattern: null,
+        requirements: { formats: ['reel' as const], clips: { min: 3, ideal: 5 }, durationSec: null, needs: [], vertical: true, media: 'any' as const },
+        supporting_shortcodes: g.codes.slice(0, 20),
+        audio_id: g.audioId,
+        confidence: 0.2,
+      }));
+    return { result: { formats }, usage: ZERO, model: this.model };
   }
 }

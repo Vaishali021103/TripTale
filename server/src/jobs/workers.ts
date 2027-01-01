@@ -5,9 +5,10 @@ import { runStrategist } from '../strategist/strategistService.js';
 import { analyzeMedia } from './processors/analyzeMedia.js';
 import { ingestPickerSession } from './processors/ingest.js';
 import { processMedia } from './processors/processMedia.js';
-import { QUEUES, redisConnection, scheduleMaintenance, type IngestJob, type MediaJob, type StrategistJob } from './queues.js';
+import { QUEUES, redisConnection, scheduleMaintenance, type IngestJob, type MediaJob, type ScoutScanJob, type StrategistJob } from './queues.js';
 import { sweepExpiredPreviews } from './retention.js';
 import { radarService } from '../trends/radar/radarService.js';
+import { scoutService, sweepScoutData } from '../trends/scout/scoutService.js';
 
 const log = childLogger('workers');
 
@@ -37,7 +38,16 @@ export function startWorkers(): Worker[] {
     new Worker<StrategistJob>(QUEUES.strategist, (job) => runStrategist(job.data.runId), { connection, concurrency: 2 }),
     new Worker(
       QUEUES.maintenance,
-      async (job) => (job.name === 'radar-scan' ? radarService.scanAll() : { expired: await sweepExpiredPreviews() }),
+      async (job) => {
+        if (job.name === 'radar-scan') return radarService.scanAll();
+        if (job.name === 'scout-scan') {
+          const data = job.data as ScoutScanJob;
+          return scoutService.runScan(data.kind, { countries: data.countries, keywords: data.keywords });
+        }
+        if (job.name === 'scout-weekly') return scoutService.runWeekly();
+        // Scout data expires even after the scout is switched off
+        return { expired: await sweepExpiredPreviews(), scout: await sweepScoutData() };
+      },
       { connection, concurrency: 1 }
     ),
   ];

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { EMOTIONS, FORMAT_FITS, INSTAGRAM, STICKERS, TEXT_SPACES, TRANSITIONS } from '../instagram/formats.js';
+import { IG_FORMATS, TrendRequirementsSchema } from '../trends/requirements.js';
 import { IDEA_CATEGORIES, MEDIA_CATEGORIES } from '../types/domain.js';
 
 /**
@@ -160,6 +161,33 @@ export const RegenerateSchema = z.object({
   options: z.array(z.string().max(1200)).min(1).max(5),
 });
 export type RegenerateOutput = z.infer<typeof RegenerateSchema>;
+
+/** Trend-library categories a scouted format can be filed under (same values as the evergreen dataset). */
+export const SCOUT_TREND_CATEGORIES = [
+  'cinematic', 'travel_pov', 'travel_diary', 'destination_guide', 'hidden_gem', 'food', 'emotional', 'funny',
+  'relatable', 'couple_friends', 'budget', 'carousel', 'series',
+] as const;
+
+export const ScoutFormatSchema = z.object({
+  title: z.string().min(3).max(120).describe('Short name of the repeatable format, not of one Reel'),
+  description: z.string().min(10).max(600).describe('What the format is and why it works, in your own words'),
+  category: z.enum(SCOUT_TREND_CATEGORIES),
+  format: z.enum(IG_FORMATS),
+  hook_examples: z.array(z.string().max(160)).max(3).describe('Paraphrased hook lines in the style of the format; never copy a caption'),
+  structure: z.string().max(400).nullable().describe('Shot-by-shot structure, e.g. "hook shot → 3 quick cuts → reveal"'),
+  pacing: z.string().max(200).nullable(),
+  text_pattern: z.string().max(200).nullable().describe('On-screen text pattern, if any'),
+  requirements: TrendRequirementsSchema.describe('Footage a traveler needs to make this format'),
+  supporting_shortcodes: z.array(z.string().max(64)).max(20).describe('Shortcodes from the list that use this format'),
+  audio_id: z.string().max(200).nullable().describe('Audio ID shared by most supporting Reels, or null'),
+  confidence: z.number().min(0).max(1),
+});
+export type ScoutFormatOutput = z.infer<typeof ScoutFormatSchema>;
+
+export const ScoutClusterSchema = z.object({
+  formats: z.array(ScoutFormatSchema).max(6),
+});
+export type ScoutClusterOutput = z.infer<typeof ScoutClusterSchema>;
 
 type JsonSchema = Record<string, unknown>;
 

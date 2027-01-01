@@ -33,6 +33,8 @@ export interface MediaListFilter {
   mediaType?: MediaType;
   status?: MediaStatus;
   category?: string;
+  /** true: only media already used in a (non-dismissed) idea; false: only unused media */
+  used?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -141,13 +143,16 @@ export const mediaRepo = {
     if (f.mediaType) add('m.media_type = ?', f.mediaType);
     if (f.status) add('m.status = ?', f.status);
     if (f.category) add('a.category = ?', f.category);
+    if (f.used !== undefined) where.push(f.used ? "EXISTS (SELECT 1 FROM idea_clips c JOIN content_ideas i ON i.id = c.idea_id WHERE c.media_id = m.id AND i.status <> 'dismissed')" : "NOT EXISTS (SELECT 1 FROM idea_clips c JOIN content_ideas i ON i.id = c.idea_id WHERE c.media_id = m.id AND i.status <> 'dismissed')");
     const from = `FROM media_items m LEFT JOIN LATERAL (
         SELECT * FROM media_analyses x WHERE x.media_id = m.id ORDER BY x.analysis_version DESC LIMIT 1) a ON true
       WHERE ${where.join(' AND ')}`;
     const total = (await queryOne<{ n: number }>(`SELECT count(*)::int AS n ${from}`, params))!.n;
     params.push(Math.min(f.limit ?? 60, 200), f.offset ?? 0);
     const rows = await query(
-      `SELECT m.*, to_jsonb(a) - 'embedding' - 'search_tsv' - 'search_document' AS analysis_json ${from}
+      `SELECT m.*, to_jsonb(a) - 'embedding' - 'search_tsv' - 'search_document' AS analysis_json,
+         (SELECT count(DISTINCT c.idea_id)::int FROM idea_clips c JOIN content_ideas i ON i.id = c.idea_id
+          WHERE c.media_id = m.id AND i.status <> 'dismissed') AS idea_count ${from}
        ORDER BY COALESCE(m.captured_at, m.created_at), m.filename
        LIMIT $${params.length - 1} OFFSET $${params.length}`,
       params
@@ -180,6 +185,25 @@ export const mediaRepo = {
       [tripId, version]
     );
     return rows.map((r) => r.id);
+  },
+
+  /**
+   * Records this item's content hash unless an identical item in the trip already holds it, and returns
+   * that item if so. A per-(trip, hash) transaction lock serializes identical files processed in parallel,
+   * so exactly one of them wins and the rest become duplicates.
+   */
+  async claimHash(itemId: string, tripId: string, hash: string): Promise<MediaItem | null> {
+    return withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${tripId}:${hash}`]);
+      const existing = await client.query(
+        `SELECT * FROM media_items WHERE trip_id = $1 AND content_hash = $2 AND id <> $3
+           AND status IN ('ready','processing') ORDER BY created_at LIMIT 1`,
+        [tripId, hash, itemId]
+      );
+      if (existing.rows[0]) return mapRow<MediaItem>(existing.rows[0]);
+      await client.query('UPDATE media_items SET content_hash = $2, updated_at = now() WHERE id = $1', [itemId, hash]);
+      return null;
+    });
   },
 
   async findByHash(tripId: string, hash: string, excludeId: string): Promise<MediaItem | null> {

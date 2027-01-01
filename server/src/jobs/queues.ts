@@ -19,6 +19,11 @@ export interface MediaJob {
 export interface StrategistJob {
   runId: string;
 }
+export interface ScoutScanJob {
+  kind: 'trending_audio' | 'trending_reels' | 'reels_search';
+  countries?: string[];
+  keywords?: string[];
+}
 
 /**
  * A fresh ioredis client. BullMQ 6 treats ioredis as an optional peer and, under native ESM, requires an
@@ -75,13 +80,23 @@ export const enqueue = {
       mediaIds.map((mediaId) => ({ name: 'analyze', data: { mediaId }, opts: { jobId: `analyze-${mediaId}-v${env.ANALYSIS_VERSION}` } }))
     ),
   strategist: (runId: string) => getQueues().strategist.add('strategist', { runId }, { jobId: `strategist-${runId}` }),
+  /** One scout scan per kind per UTC day: repeated "Run now" clicks don't spend the budget twice. */
+  scoutScan: (job: ScoutScanJob) =>
+    getQueues().maintenance.add('scout-scan', job, { jobId: `scout-${job.kind}-${new Date().toISOString().slice(0, 10)}` }),
 };
+
+/** Mondays 06:00 UTC. */
+export const SCOUT_WEEKLY_CRON = '0 6 * * 1';
 
 /** Hourly maintenance (preview retention). A job scheduler runs it once per interval across all workers. */
 export async function scheduleMaintenance() {
   await getQueues().maintenance.upsertJobScheduler('retention-sweep', { every: 60 * 60_000 }, { name: 'retention-sweep' });
   // Daily creator-radar scan (a no-op until Meta credentials are configured)
   await getQueues().maintenance.upsertJobScheduler('radar-scan', { every: 24 * 60 * 60_000 }, { name: 'radar-scan' });
+  // Weekly trend scout (a no-op unless SCOUT_ENABLED and APIFY_TOKEN are set; budget-guarded per run).
+  // A fixed cron time, not `every`: an `every` scheduler fires as soon as it is created, so enabling the
+  // scout and restarting would spend on a full scan at once.
+  await getQueues().maintenance.upsertJobScheduler('scout-weekly', { pattern: SCOUT_WEEKLY_CRON, tz: 'UTC' }, { name: 'scout-weekly' });
 }
 
 export async function closeQueues() {
