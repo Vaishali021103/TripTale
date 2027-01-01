@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Columns3, LayoutGrid, Lightbulb, Loader2, Search, Sparkles, X } from 'lucide-react';
+import { CalendarDays, Columns3, Grid3x3, LayoutGrid, Lightbulb, Loader2, Search, Sparkles, X } from 'lucide-react';
 import { useJobs } from '../components/jobs';
+import { useAuth } from '../components/Auth';
+import { IdeaCalendar, ProfileGridPreview, RunwayNote } from '../components/planning';
+import { shortDay } from '../lib/dates';
 import { IdeaBoard } from '../components/IdeaBoard';
 import { IdeaCard } from '../components/ideas';
 import { useToast } from '../components/overlay';
@@ -11,7 +14,8 @@ import { useDebounced, useLoad, useUrlState } from '../lib/hooks';
 import type { ContentIdea, IdeaStatus } from '../lib/types';
 
 type TabKey = 'active' | 'favorite' | 'saved' | 'planned' | 'completed' | 'dismissed';
-type View = 'grid' | 'board';
+type View = 'grid' | 'board' | 'calendar' | 'profile';
+const VIEWS: View[] = ['grid', 'board', 'calendar', 'profile'];
 const SOURCE_LABELS: Record<string, string> = { verified: 'Verified trend', evergreen: 'Evergreen format', ai_concept: 'Original concept' };
 
 export function IdeasPage() {
@@ -20,7 +24,12 @@ export function IdeasPage() {
   const runs = (jobs?.runs ?? []).filter((r) => r.status === 'queued' || r.status === 'running');
   const working = runs.length > 0 || (jobs?.trips.length ?? 0) > 0;
   const trips = useLoad(() => api.listTrips(), []);
-  const [view, setView] = useState<View>(() => (localStorage.getItem('triptale.ideas.view') === 'board' ? 'board' : 'grid'));
+  const { me } = useAuth();
+  const perWeek = me?.preferences?.postsPerWeek ?? null;
+  const [view, setView] = useState<View>(() => {
+    const v = localStorage.getItem('triptale.ideas.view') as View | null;
+    return v && VIEWS.includes(v) ? v : 'grid';
+  });
   useEffect(() => localStorage.setItem('triptale.ideas.view', view), [view]);
   // Filters live in the URL so Back, reloads and shared links keep them
   const [tab, setTab] = useUrlState<TabKey>('tab', 'active');
@@ -38,7 +47,7 @@ export function IdeasPage() {
     () =>
       api.listIdeas({
         tripId: tripId || undefined,
-        status: view === 'board' || tab === 'favorite' ? 'active' : tab,
+        status: view !== 'grid' || tab === 'favorite' ? 'active' : tab,
         favorite: view === 'grid' && tab === 'favorite' ? true : undefined,
         category: category || undefined,
         format: format || undefined,
@@ -77,6 +86,31 @@ export function IdeasPage() {
     }
   }
 
+  /** Optimistic publish-date change from the calendar or board; a date moves the idea to Planned. */
+  async function schedule(idea: ContentIdea, date: string | null) {
+    const nextStatus: IdeaStatus = date && ['new', 'saved', 'dismissed'].includes(idea.status) ? 'planned' : idea.status;
+    const patch = (d: string | null, st: IdeaStatus) =>
+      setData((x) => (x ? { ...x, ideas: x.ideas.map((i) => (i.id === idea.id ? { ...i, plannedFor: d, status: st } : i)) } : x));
+    patch(date, nextStatus);
+    try {
+      await api.updateIdea(idea.id, { plannedFor: date });
+      toast.success(date ? `Planned for ${shortDay(date)}` : 'Date removed', {
+        description: idea.title,
+        action: {
+          label: 'Undo',
+          onClick: async () => {
+            await api.updateIdea(idea.id, { plannedFor: idea.plannedFor ?? null, status: idea.status });
+            void reload(true);
+          },
+        },
+      });
+      void reload(true);
+    } catch (e) {
+      patch(idea.plannedFor ?? null, idea.status);
+      toast.error('Couldn’t change the date', (e as Error).message);
+    }
+  }
+
   const chips = [
     tripId && { key: 'trip', label: `Trip: ${trips.data?.find((t) => t.id === tripId)?.name ?? '…'}`, clear: () => setTripId('') },
     category && { key: 'category', label: `Category: ${IDEA_CATEGORY_LABELS[category] ?? label(category)}`, clear: () => setCategory('') },
@@ -109,7 +143,7 @@ export function IdeasPage() {
                   key: 'grid',
                   label: (
                     <span className="inline-flex items-center gap-1.5">
-                      <LayoutGrid className="h-3.5 w-3.5" aria-hidden /> Grid
+                      <LayoutGrid className="h-3.5 w-3.5" aria-hidden /> <span className="sr-only sm:not-sr-only">Grid</span>
                     </span>
                   ),
                 },
@@ -117,7 +151,23 @@ export function IdeasPage() {
                   key: 'board',
                   label: (
                     <span className="inline-flex items-center gap-1.5">
-                      <Columns3 className="h-3.5 w-3.5" aria-hidden /> Board
+                      <Columns3 className="h-3.5 w-3.5" aria-hidden /> <span className="sr-only sm:not-sr-only">Board</span>
+                    </span>
+                  ),
+                },
+                {
+                  key: 'calendar',
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <CalendarDays className="h-3.5 w-3.5" aria-hidden /> <span className="sr-only sm:not-sr-only">Calendar</span>
+                    </span>
+                  ),
+                },
+                {
+                  key: 'profile',
+                  label: (
+                    <span className="inline-flex items-center gap-1.5">
+                      <Grid3x3 className="h-3.5 w-3.5" aria-hidden /> <span className="sr-only sm:not-sr-only">Profile</span>
                     </span>
                   ),
                 },
@@ -226,7 +276,21 @@ export function IdeasPage() {
             ))}
           </div>
         ) : view === 'board' ? (
-          <IdeaBoard ideas={ideas} onMove={move} />
+          <>
+            <h2 className="sr-only">Board</h2>
+            <RunwayNote ideas={ideas} perWeek={perWeek} className="mb-3" />
+            <IdeaBoard ideas={ideas} onMove={move} onSchedule={schedule} perWeek={perWeek} />
+          </>
+        ) : view === 'calendar' ? (
+          <>
+            <h2 className="sr-only">Calendar</h2>
+            <IdeaCalendar ideas={ideas} trips={trips.data ?? []} perWeek={perWeek} onSchedule={schedule} />
+          </>
+        ) : view === 'profile' ? (
+          <>
+            <h2 className="sr-only">Profile grid preview</h2>
+            <ProfileGridPreview ideas={ideas} />
+          </>
         ) : ideas.length ? (
           <>
           <h2 className="sr-only">Ideas</h2>

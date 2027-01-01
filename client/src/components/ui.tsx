@@ -628,7 +628,7 @@ export interface TabItem<K extends string> {
 /** Underline tabs for switching views within a page. */
 export function Tabs<K extends string>({ items, value, onChange, className = '', label }: { items: TabItem<K>[]; value: K; onChange: (k: K) => void; className?: string; label?: string }) {
   return (
-    <div role="tablist" aria-label={label} className={cn('-mb-px flex gap-1 overflow-x-auto border-b border-line scroll-thin', className)}>
+    <div role="tablist" aria-label={label} className={cn('relative -mb-px flex gap-1 overflow-x-auto border-b border-line scroll-thin', className)}>
       {items.map((t) => {
         const active = t.key === value;
         return (

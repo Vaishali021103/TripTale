@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, Cpu, Database, Image as ImageIcon, Link2, ShieldAlert, Trash2, User } from 'lucide-react';
+import { CalendarDays, Cpu, Database, RotateCcw, X, Image as ImageIcon, Link2, ShieldAlert, Trash2, User } from 'lucide-react';
 import { useAuth } from '../components/Auth';
 import { Dialog, useConfirm, useToast } from '../components/overlay';
 import { Avatar, Button, Card, cn, ErrorNote, Field, PageHeader, Pill, ProgressBar, Select, Skeleton, inputClass } from '../components/ui';
@@ -80,6 +80,112 @@ function PostingPrefs({ prefs, onSaved }: { prefs: UserPreferences; onSaved: () 
   );
 }
 
+const FORMAT_OPTS: Array<{ key: NonNullable<UserPreferences['formats']>[number]; label: string }> = [
+  { key: 'reel', label: 'Reels' },
+  { key: 'carousel', label: 'Carousels' },
+  { key: 'story', label: 'Stories' },
+  { key: 'post', label: 'Single posts' },
+  { key: 'series', label: 'Series' },
+];
+
+/** What the strategist should and shouldn't suggest, plus what it learned from dismissals. */
+function IdeaPrefs({ prefs, onSaved }: { prefs: UserPreferences; onSaved: () => void }) {
+  const toast = useToast();
+  const [topic, setTopic] = useState('');
+  const formats = prefs.formats ?? [];
+  const topics = prefs.avoidTopics ?? [];
+  const learned = Object.entries(prefs.learned?.notMyStyle ?? {}).filter(([, n]) => n > 0);
+  async function save(patch: Parameters<typeof api.savePreferences>[0], msg = 'Saved') {
+    await api.savePreferences(patch);
+    onSaved();
+    toast.success(msg, 'Applies to your next strategist run.');
+  }
+  return (
+    <>
+      <Row title="Formats to suggest" description="Leave all off for any format.">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Formats to suggest">
+          {FORMAT_OPTS.map((f) => {
+            const on = formats.includes(f.key);
+            return (
+              <button
+                key={f.key}
+                aria-pressed={on}
+                onClick={() => void save({ formats: on ? formats.filter((x) => x !== f.key) : [...formats, f.key] })}
+                className={cn('h-9 rounded-lg border px-3 text-xs font-semibold transition', on ? 'border-lavender-400 bg-lavender-50 text-lavender-800' : 'border-line text-muted hover:text-charcoal')}
+              >
+                {f.label}
+              </button>
+            );
+          })}
+        </div>
+      </Row>
+      <Row title="Tone for hooks and captions">
+        <Select aria-label="Tone for hooks and captions" value={prefs.tone ?? ''} onChange={(e) => void save({ tone: (e.target.value || null) as UserPreferences['tone'] })}>
+          <option value="">No preference</option>
+          <option value="warm">Warm</option>
+          <option value="funny">Funny</option>
+          <option value="calm">Calm</option>
+          <option value="bold">Bold</option>
+        </Select>
+      </Row>
+      <Row title="Topics to avoid" description="Ideas that mention these are never suggested, e.g. “alcohol”, “my kids”.">
+        <div className="flex max-w-sm flex-col gap-2">
+          {topics.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {topics.map((t) => (
+                <span key={t} className="inline-flex h-8 items-center gap-1 rounded-lg border border-line bg-canvas pl-2.5 pr-1 text-xs font-medium text-charcoal">
+                  {t}
+                  <button onClick={() => void save({ avoidTopics: topics.filter((x) => x !== t) })} className="hit-44 flex h-6 w-6 items-center justify-center rounded-md hover:bg-stone-100" aria-label={`Stop avoiding ${t}`}>
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = topic.trim();
+              if (!v || topics.includes(v)) return;
+              void save({ avoidTopics: [...topics, v] });
+              setTopic('');
+            }}
+          >
+            <input className={cn(inputClass, 'h-9 py-1 text-sm')} value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Add a topic" aria-label="Add a topic to avoid" maxLength={40} />
+            <Button type="submit" size="sm" variant="secondary">
+              Add
+            </Button>
+          </form>
+        </div>
+      </Row>
+      <Row
+        title="Learned from your dismissals"
+        description={
+          learned.length
+            ? `Dismissed as “not my style”: ${learned.map(([c, n]) => `${label(c)} (${n}×)`).join(', ')}. Categories dismissed twice aren’t suggested.`
+            : 'Nothing yet. When you dismiss an idea as “not my style”, I suggest fewer like it.'
+        }
+      >
+        {learned.length > 0 && (
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={<RotateCcw />}
+            onClick={async () => {
+              await api.resetLearned();
+              onSaved();
+              toast.success('Learned preferences reset');
+            }}
+          >
+            Reset learned preferences
+          </Button>
+        )}
+      </Row>
+    </>
+  );
+}
+
 function Row({ title, description, children }: { title: ReactNode; description?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
@@ -128,9 +234,9 @@ export function SettingsPage() {
 
   async function disconnect() {
     const ok = await confirm({
-      title: 'Disconnect Google?',
-      body: 'I’ll revoke TripTale’s access at Google and delete the stored tokens. Imported media stays until you delete it.',
-      confirmLabel: 'Disconnect',
+      title: 'Revoke Google Photos access?',
+      body: 'TripTale’s access is revoked at Google and the stored tokens are deleted. Media you already imported stays until you delete it. You can connect again any time.',
+      confirmLabel: 'Revoke access',
       danger: true,
     });
     if (!ok) return;
@@ -138,7 +244,7 @@ export function SettingsPage() {
     await api.disconnectGoogle();
     await Promise.all([reload(true), refresh()]);
     setBusy(null);
-    toast.success('Google disconnected');
+    toast.success('Google access revoked');
   }
   async function saveBudget() {
     setBusy('budget');
@@ -212,7 +318,7 @@ export function SettingsPage() {
             >
               {data.google.connected ? (
                 <Button variant="secondary" onClick={disconnect} loading={busy === 'google'}>
-                  Disconnect
+                  Revoke access
                 </Button>
               ) : me?.auth.google ? (
                 <a href={googleAuthUrl('photos', '/settings')} className="inline-flex h-10 items-center rounded-xl bg-charcoal px-4 text-sm font-semibold text-white shadow-xs hover:bg-ink-soft">
@@ -232,8 +338,9 @@ export function SettingsPage() {
           </Section>
 
           {me?.preferences && (
-            <Section id="posting" title="Posting" description="Your answers from the welcome questions. They set defaults; nothing is posted for you.">
+            <Section id="posting" title="Posting & ideas" description="Defaults for your dashboard and your strategist. Nothing is ever posted for you.">
               <PostingPrefs prefs={me.preferences} onSaved={() => void refresh()} />
+              <IdeaPrefs prefs={me.preferences} onSaved={() => void refresh()} />
             </Section>
           )}
 
@@ -268,7 +375,7 @@ export function SettingsPage() {
               </form>
             </div>
             {data.usage.last30Days.length > 0 && (
-              <div className="overflow-x-auto px-6 py-5">
+              <div className="relative overflow-x-auto px-6 py-5">
                 <table className="w-full text-sm">
                   <caption className="mb-2 text-left text-xs font-semibold uppercase tracking-wider text-faint">Last 30 days</caption>
                   <thead>
@@ -315,6 +422,26 @@ export function SettingsPage() {
               </>
             }
           >
+            <Row
+              title="What I analyze"
+              description={`Only the photos and videos you pick or upload: up to ${data.limits.maxAnalyzedItemsPerTrip.toLocaleString()} items per trip, and the first ${data.limits.videoMaxAnalysisSec}s of each video. Nothing else in your Google Photos library is visible to TripTale.`}
+            />
+            <Row
+              title="Where it goes"
+              description={
+                data.ai.isMock
+                  ? 'Nowhere else: this server runs the sample provider, so no media leaves it.'
+                  : `Frames and audio are sent to Google’s Gemini API (${data.ai.model}) to be described. The results are stored in TripTale’s database under your account.`
+              }
+            />
+            <Row
+              title="Model training"
+              description={
+                data.ai.isMock
+                  ? 'TripTale doesn’t train any model on your media.'
+                  : 'TripTale doesn’t train any model on your media. Google’s terms for the paid Gemini API say API content isn’t used to train its models; on the free tier, Google may use it to improve its products.'
+              }
+            />
             <Row
               title="Stored media"
               description={`Only thumbnails and low-resolution previews are kept (storage: ${data.storage.driver}) so you can preview suggested clips. Originals are discarded after processing. Deleting a trip removes everything in it.`}

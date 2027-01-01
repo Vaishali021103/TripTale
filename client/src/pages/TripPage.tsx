@@ -470,7 +470,7 @@ function TripTimeline({ tripId, refreshKey, onOpen, onAddMedia, onViewMedia, has
                 <span className="text-xs text-muted">{new Date(`${d.date}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</span>
                 <span className="ml-auto text-xs text-muted">{plural(d.stops.length, 'stop')}</span>
               </div>
-              <div className="scroll-thin -mx-1 mt-3 flex gap-3 overflow-x-auto px-1 pb-1">
+              <div className="scroll-thin relative -mx-1 mt-3 flex gap-3 overflow-x-auto px-1 pb-1">
                 {d.stops.map((s) => (
                   <button key={s.stopIndex} onClick={() => onOpen(s.coverMediaId)} className="group w-36 shrink-0 text-left sm:w-40" title={s.label}>
                     <MediaThumb mediaId={s.coverMediaId} mediaType="photo" alt={s.label} className="aspect-[4/5] rounded-xl ring-1 ring-line transition group-hover:ring-lavender-300" />

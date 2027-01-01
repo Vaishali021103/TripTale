@@ -3,7 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { AlertTriangle, Archive, ExternalLink, Inbox, Music, Plus, Radar, RefreshCw, Search, Send, ShieldCheck, Sparkles, Telescope, Trash2, TrendingUp, X } from 'lucide-react';
 import { useAuth } from '../components/Auth';
 import { Sheet, useConfirm, useToast } from '../components/overlay';
-import { Alert, Button, Card, EmptyState, ErrorNote, Field, IconButton, PageHeader, Pill, ProgressBar, Segmented, Select, Spinner, Stat, Tabs, TrendKindBadge, inputClass } from '../components/ui';
+import { Alert, Button, Card, cn, EmptyState, ErrorNote, Field, IconButton, PageHeader, Pill, ProgressBar, Segmented, Select, Spinner, Stat, Tabs, TrendKindBadge, inputClass } from '../components/ui';
 import { api } from '../lib/api';
 import { label, timeAgo } from '../lib/format';
 import { useLoad } from '../lib/hooks';
@@ -329,7 +329,7 @@ function TrendEditor({ trend, onClose, onSaved }: { trend?: Trend; onClose: () =
 
         <EditorSection title="Sources">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Source link">
+            <Field label="Source link" hint={d.kind === 'verified' ? 'Required to publish: a verified trend must link to where it was seen. Publishing records today as the check date.' : undefined}>
               <input className={inputClass} placeholder="https://www.instagram.com/reel/…" value={d.sourceUrl} onChange={(e) => set({ sourceUrl: e.target.value })} />
             </Field>
             <Field label="More example links" hint="One per line.">
@@ -346,16 +346,51 @@ function TrendEditor({ trend, onClose, onSaved }: { trend?: Trend; onClose: () =
   );
 }
 
+type SortKey = 'title' | 'kind' | 'format' | 'checked';
+
+/** What an admin should look at: stale or ageing verified trends, missing sources, missing requirements. */
+function trendIssues(t: Trend): string[] {
+  const out: string[] = [];
+  if (t.kind === 'verified' && !t.sourceUrl && !t.exampleUrls.length) out.push('No source link');
+  if (t.kind === 'verified' && t.status === 'active' && t.freshness === 'stale') out.push('Stale: re-check or archive');
+  else if (t.kind === 'verified' && t.status === 'active' && t.freshness === 'aging') out.push('Ageing: re-check soon');
+  if (!('formats' in t.requirements)) out.push('No footage requirements');
+  return out;
+}
+
 function LibraryTab() {
   const toast = useToast();
   const [status, setStatus] = useState<'active' | 'draft' | 'archived'>('active');
   const [q, setQ] = useState('');
+  const [kind, setKind] = useState<'' | 'verified' | 'evergreen'>('');
+  const [attention, setAttention] = useState(false);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'checked', dir: -1 });
   const { data, error, loading, reload } = useLoad(() => api.admin.trends({ status, q: q || undefined }), [status, q]);
   const [editing, setEditing] = useState<Trend | 'new' | null>(null);
 
+  const rows = (data ?? [])
+    .filter((t) => !kind || t.kind === kind)
+    .filter((t) => !attention || trendIssues(t).length > 0)
+    .sort((a, b) => {
+      const v = (t: Trend) => (sort.key === 'title' ? t.title.toLowerCase() : sort.key === 'kind' ? t.kind : sort.key === 'format' ? t.format : t.lastVerifiedAt ?? '');
+      return v(a) < v(b) ? -sort.dir : v(a) > v(b) ? sort.dir : 0;
+    });
+  const flagged = (data ?? []).filter((t) => trendIssues(t).length > 0).length;
+
+  const Th = ({ k, children, className }: { k: SortKey; children: string; className?: string }) => (
+    <th scope="col" aria-sort={sort.key === k ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'} className={cn('px-3 py-2 text-left font-semibold', className)}>
+      <button onClick={() => setSort((s) => ({ key: k, dir: s.key === k ? (s.dir === 1 ? -1 : 1) : 1 }))} className="inline-flex h-7 items-center gap-1 rounded hover:text-charcoal">
+        {children}
+        <span aria-hidden className={sort.key === k ? 'text-charcoal' : 'text-line-strong'}>
+          {sort.key === k && sort.dir === 1 ? '↑' : '↓'}
+        </span>
+      </button>
+    </th>
+  );
+
   return (
     <>
-      <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <Segmented
           label="Status"
           value={status}
@@ -366,41 +401,103 @@ function LibraryTab() {
             { key: 'archived', label: 'Archived' },
           ]}
         />
-        <div className="relative sm:w-64">
+        <div className="relative lg:w-56">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" aria-hidden />
           <input className={`${inputClass} pl-9`} placeholder="Search trends…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search trends" />
         </div>
-        <Button className="sm:ml-auto" icon={<Plus />} onClick={() => setEditing('new')}>
+        <Select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} wrapperClassName="lg:w-40">
+          <option value="">All kinds</option>
+          <option value="verified">Verified</option>
+          <option value="evergreen">Evergreen</option>
+        </Select>
+        <button
+          aria-pressed={attention}
+          onClick={() => setAttention((v) => !v)}
+          className={cn('inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-medium', attention ? 'border-amber-300 bg-amber-50 text-amber-900' : 'border-line bg-surface text-muted hover:text-charcoal')}
+        >
+          <AlertTriangle className="h-4 w-4" aria-hidden /> Needs attention
+          <span className="tabular text-xs">{flagged}</span>
+        </button>
+        <Button className="lg:ml-auto" icon={<Plus />} onClick={() => setEditing('new')}>
           New trend
         </Button>
       </div>
       {error && <ErrorNote message={error} onRetry={() => reload()} />}
       {loading && !data && <Spinner />}
-      {data && data.length === 0 && <EmptyState icon={<ShieldCheck className="h-6 w-6" />} title={`No ${status} trends`} body="Create one, or turn a radar outlier into a draft." />}
-      <div className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface shadow-xs empty:hidden">
-        {data?.map((t) => (
-          <div key={t.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5 transition-colors hover:bg-stone-50/70">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <TrendKindBadge kind={t.kind} freshness={t.status === 'active' ? t.freshness : undefined} />
-                <Pill>{label(t.format)}</Pill>
-                {t.sourceProvider === 'creator_radar' && <Pill tone="lavender">From radar</Pill>}
-                {t.sourceProvider === 'apify_scout' && <Pill tone="lavender">From scout</Pill>}
-              </div>
-              <div className="mt-1.5 truncate text-sm font-semibold text-charcoal">{t.title}</div>
-              <div className="truncate text-xs text-muted">{t.requirementsSummary ?? 'No requirements yet: add them before publishing so trips can be matched.'}</div>
-            </div>
-            {t.kind === 'verified' && t.status === 'active' && (
-              <Button size="sm" variant="secondary" icon={<RefreshCw />} onClick={() => api.admin.verifyTrend(t.id).then(() => (toast.success('Re-verified', 'Its live window starts again today.'), reload(true)))}>
-                Still trending
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" onClick={() => setEditing(t)}>
-              Edit
-            </Button>
-          </div>
-        ))}
-      </div>
+      {data && rows.length === 0 && (
+        <EmptyState icon={<ShieldCheck className="h-6 w-6" />} title={attention ? 'Nothing needs attention' : `No ${status} trends`} body={attention ? 'Every trend here has a source, a fresh check and requirements.' : 'Create one, or turn a radar outlier into a draft.'} />
+      )}
+      {rows.length > 0 && (
+        <div className="scroll-thin relative overflow-x-auto rounded-2xl border border-line bg-surface shadow-xs">
+          <table className="w-full min-w-[820px] text-[13px]">
+            <caption className="sr-only">Trend library, {rows.length} trends. Column headers sort the table.</caption>
+            <thead className="border-b border-line bg-canvas text-xs text-muted">
+              <tr>
+                <Th k="title">Trend</Th>
+                <Th k="kind">Kind</Th>
+                <Th k="format">Format</Th>
+                <th scope="col" className="px-3 py-2 text-left font-semibold">
+                  Source
+                </th>
+                <Th k="checked">Checked</Th>
+                <th scope="col" className="px-3 py-2 text-right font-semibold">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {rows.map((t) => {
+                const issues = trendIssues(t);
+                const src = t.sourceUrl ?? t.exampleUrls[0] ?? null;
+                return (
+                  <tr key={t.id} className="align-top hover:bg-stone-50/70">
+                    <td className="max-w-[320px] px-3 py-2.5">
+                      <div className="truncate font-semibold text-charcoal">{t.title}</div>
+                      <div className="truncate text-xs text-muted">{t.requirementsSummary ?? '—'}</div>
+                      {issues.length > 0 && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {issues.map((i) => (
+                            <span key={i} className="inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">
+                              <AlertTriangle className="h-3 w-3" aria-hidden /> {i}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <TrendKindBadge kind={t.kind} freshness={t.status === 'active' ? t.freshness : undefined} />
+                      {t.sourceProvider === 'creator_radar' && <div className="mt-1 text-[11px] text-muted">from radar</div>}
+                      {t.sourceProvider === 'apify_scout' && <div className="mt-1 text-[11px] text-muted">from scout</div>}
+                    </td>
+                    <td className="px-3 py-2.5 text-charcoal">{label(t.format)}</td>
+                    <td className="px-3 py-2.5">
+                      {src ? (
+                        <a href={src} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-lavender-700 hover:underline">
+                          Open <ExternalLink className="h-3 w-3" aria-hidden />
+                          <span className="sr-only">source for {t.title}</span>
+                        </a>
+                      ) : (
+                        <span className="text-xs text-muted">{t.kind === 'verified' ? 'Missing' : 'n/a'}</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs text-muted">{t.lastVerifiedAt ? new Date(t.lastVerifiedAt).toLocaleDateString() : t.kind === 'verified' ? 'Never' : '—'}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right">
+                      {t.kind === 'verified' && t.status === 'active' && (
+                        <Button size="sm" variant="ghost" icon={<RefreshCw />} onClick={() => api.admin.verifyTrend(t.id).then(() => (toast.success('Re-verified', 'Its live window starts again today.'), reload(true)))}>
+                          Still trending
+                        </Button>
+                      )}
+                      <Button size="sm" variant="secondary" onClick={() => setEditing(t)}>
+                        Edit<span className="sr-only"> {t.title}</span>
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       {editing && <TrendEditor trend={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} onSaved={() => reload(true)} />}
     </>
   );
@@ -903,7 +1000,7 @@ function ScoutTab() {
         <p className="mb-4 text-sm text-muted">Growth in Reels using each sound since the previous scan. Sounds seen once are ranked by Instagram’s trending flag.</p>
         {audio.data?.length === 0 && <EmptyState icon={<Music className="h-6 w-6" />} title="No audio yet" body="Sounds appear after a trending-audio scan." />}
         {!!audio.data?.length && (
-          <div className="overflow-x-auto rounded-2xl border border-line bg-surface shadow-xs">
+          <div className="relative overflow-x-auto rounded-2xl border border-line bg-surface shadow-xs">
             <table className="w-full text-sm">
               <thead className="border-b border-line bg-canvas/60 text-left text-xs text-muted">
                 <tr>

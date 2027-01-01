@@ -6,6 +6,7 @@ import type { ContentIdea, IdeaStatus } from '../lib/types';
 import { formatLabel } from './instagram';
 import { MediaThumb } from './media';
 import { Menu } from './overlay';
+import { DateChip } from './planning';
 import { ScoreBand } from './score';
 import { cn, IconButton, MockBadge, Pill } from './ui';
 
@@ -15,13 +16,26 @@ import { cn, IconButton, MockBadge, Pill } from './ui';
  */
 
 export const BOARD_COLUMNS: Array<{ key: IdeaStatus; label: string; hint: string; dot: string }> = [
-  { key: 'new', label: 'New', hint: 'Fresh from the strategist', dot: 'bg-stone-400' },
-  { key: 'saved', label: 'Saved', hint: 'Worth making', dot: 'bg-lavender-500' },
-  { key: 'planned', label: 'Planned', hint: 'Next up to post', dot: 'bg-peach-500' },
+  // One-line entry policy per column: what has happened to a card that sits here
+  { key: 'new', label: 'New', hint: 'Suggested, not reviewed yet', dot: 'bg-stone-400' },
+  { key: 'saved', label: 'Saved', hint: 'Worth making, no date yet', dot: 'bg-lavender-500' },
+  { key: 'planned', label: 'Planned', hint: 'Has a publish date', dot: 'bg-peach-500' },
   { key: 'completed', label: 'Posted', hint: 'Live on Instagram', dot: 'bg-emerald-500' },
 ];
 
-function BoardCard({ idea, onMove, dragging, setDragging }: { idea: ContentIdea; onMove: (s: IdeaStatus) => void; dragging: boolean; setDragging: (id: string | null) => void }) {
+function BoardCard({
+  idea,
+  onMove,
+  onSchedule,
+  dragging,
+  setDragging,
+}: {
+  idea: ContentIdea;
+  onMove: (s: IdeaStatus) => void;
+  onSchedule?: (d: string | null) => void;
+  dragging: boolean;
+  setDragging: (id: string | null) => void;
+}) {
   const hero = idea.clips[0];
   return (
     <li
@@ -53,6 +67,11 @@ function BoardCard({ idea, onMove, dragging, setDragging }: { idea: ContentIdea;
             {idea.isFavorite && <Heart className="h-3 w-3 fill-peach-500 text-peach-500" aria-label="Favorite" />}
             <MockBadge isMock={idea.isMock} />
           </div>
+          {idea.status === 'planned' && onSchedule && (
+            <div className="mt-2">
+              <DateChip value={idea.plannedFor} onChange={onSchedule} title={idea.title} />
+            </div>
+          )}
         </div>
         <Menu
           items={BOARD_COLUMNS.filter((c) => c.key !== idea.status).map((c) => ({
@@ -71,7 +90,18 @@ function BoardCard({ idea, onMove, dragging, setDragging }: { idea: ContentIdea;
   );
 }
 
-export function IdeaBoard({ ideas, onMove }: { ideas: ContentIdea[]; onMove: (idea: ContentIdea, status: IdeaStatus) => void }) {
+export function IdeaBoard({
+  ideas,
+  onMove,
+  onSchedule,
+  perWeek,
+}: {
+  ideas: ContentIdea[];
+  onMove: (idea: ContentIdea, status: IdeaStatus) => void;
+  onSchedule?: (idea: ContentIdea, date: string | null) => void;
+  /** Weekly goal; Planned gets a gentle note past two weeks of posts */
+  perWeek?: number | null;
+}) {
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<IdeaStatus | null>(null);
   useEffect(() => {
@@ -84,7 +114,7 @@ export function IdeaBoard({ ideas, onMove }: { ideas: ContentIdea[]; onMove: (id
     };
   }, []);
   return (
-    <div className="scroll-thin -mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+    <div className="scroll-thin relative -mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
       <div className="grid min-w-[880px] grid-cols-4 gap-4">
         {BOARD_COLUMNS.map((col) => {
           const items = ideas.filter((i) => i.status === col.key);
@@ -112,11 +142,23 @@ export function IdeaBoard({ ideas, onMove }: { ideas: ContentIdea[]; onMove: (id
                 <span className={cn('h-2 w-2 rounded-full', col.dot)} aria-hidden />
                 <h3 className="text-[13px] font-semibold text-charcoal">{col.label}</h3>
                 <span className="tabular text-xs text-muted">{items.length}</span>
-                <span className="ml-auto truncate text-[11px] text-faint">{col.hint}</span>
               </header>
+              <p className="-mt-1.5 px-1.5 pb-2.5 text-[11px] text-muted">{col.hint}</p>
+              {col.key === 'planned' && perWeek && items.length > perWeek * 2 && (
+                <p className="mx-1 mb-2 rounded-lg bg-amber-50 px-2 py-1.5 text-[11px] text-amber-800">
+                  That’s over two weeks of posts at {perWeek} a week. Consider moving some back to Saved.
+                </p>
+              )}
               <ul className="flex flex-1 flex-col gap-2">
                 {items.map((i) => (
-                  <BoardCard key={i.id} idea={i} onMove={(s) => onMove(i, s)} dragging={dragging === i.id} setDragging={setDragging} />
+                  <BoardCard
+                    key={i.id}
+                    idea={i}
+                    onMove={(s) => onMove(i, s)}
+                    onSchedule={onSchedule ? (d) => onSchedule(i, d) : undefined}
+                    dragging={dragging === i.id}
+                    setDragging={setDragging}
+                  />
                 ))}
                 {items.length === 0 && (
                   <li className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-line-strong px-3 py-8 text-center text-xs text-faint">

@@ -1,6 +1,7 @@
 import type {
   AlbumLinkAssessment,
   ContentIdea,
+  DismissReason,
   JobsSummary,
   UserPreferences,
   Health,
@@ -121,9 +122,11 @@ export const api = {
       preferences: UserPreferences;
       toReview: number;
       activation: { trip: boolean; media: boolean; analyzed: boolean; idea: boolean };
+      leftovers: Array<{ tripId: string; tripName: string; ideas: number }>;
     }>('/dashboard'),
   jobs: () => get<JobsSummary>('/jobs'),
-  savePreferences: (body: Partial<Pick<UserPreferences, 'platforms' | 'postsPerWeek' | 'goal'>>) =>
+  resetLearned: () => del<{ preferences: UserPreferences }>('/account/preferences/learned').then((r) => r.preferences),
+  savePreferences: (body: Partial<Pick<UserPreferences, 'platforms' | 'postsPerWeek' | 'goal' | 'formats' | 'tone' | 'avoidTopics'>>) =>
     patch<{ preferences: UserPreferences }>('/account/preferences', body).then((r) => r.preferences),
 
   listTrips: () => get<{ trips: Trip[] }>('/trips').then((r) => r.trips),
@@ -184,7 +187,8 @@ export const api = {
   listIdeas: (q: Query) =>
     get<{ ideas: ContentIdea[]; counts: { total: number; saved: number; planned: number; completed: number; favorites: number } }>('/ideas', q),
   getIdea: (id: string) => get<{ idea: ContentIdea; shotList: string }>(`/ideas/${id}`),
-  updateIdea: (id: string, body: { status?: string; isFavorite?: boolean }) => patch<{ idea: ContentIdea }>(`/ideas/${id}`, body).then((r) => r.idea),
+  updateIdea: (id: string, body: { status?: string; isFavorite?: boolean; plannedFor?: string | null; dismissReason?: DismissReason }) =>
+    patch<{ idea: ContentIdea }>(`/ideas/${id}`, body).then((r) => r.idea),
   regenerate: (id: string, field: 'hook' | 'caption' | 'pov', instruction?: string) =>
     post<{ options: string[]; isMock: boolean }>(`/ideas/${id}/regenerate`, { field, instruction }),
   /** source 'user' when the person typed the text; 'ai' when they picked an AI option */

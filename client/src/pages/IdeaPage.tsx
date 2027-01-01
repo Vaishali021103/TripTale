@@ -1,12 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
-import { Check, CheckCircle2, Clock, Heart, History, ListChecks, Maximize2, MoreHorizontal, Music, RotateCcw, Type, X } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Heart, History, ListChecks, Maximize2, MoreHorizontal, Music, RotateCcw, Type } from 'lucide-react';
 import { formatLabel } from '../components/instagram';
 import { MediaDetailModal, MediaThumb } from '../components/media';
 import { RecipeTimeline, ReelPreview } from '../components/ReelPreview';
 import { ClipTrim, EditableCopy, HookVariants } from '../components/ideaEditing';
 import { ScoreBand, ScoreReasons } from '../components/score';
 import { FirstIdeaBanner, HandOffCard } from '../components/handoff';
+import { DismissMenu, dismissEffect } from '../components/dismiss';
+import { formatTradeoff, ideaSource } from '../components/strategistCard';
 import { useAuth } from '../components/Auth';
 import { Menu, useToast } from '../components/overlay';
 import { MockExplainer } from '../components/mock';
@@ -14,7 +16,7 @@ import { Button, Card, cn, ErrorNote, IconButton, PageHeader, Pill, ProgressBar,
 import { api } from '../lib/api';
 import { IDEA_CATEGORY_LABELS, label, range } from '../lib/format';
 import { useLoad } from '../lib/hooks';
-import type { ContentIdea, IdeaStatus, Recipe } from '../lib/types';
+import type { ContentIdea, DismissReason, IdeaStatus, Recipe } from '../lib/types';
 
 const FACTORS: Array<[keyof ContentIdea['scoreBreakdown'], string]> = [
   ['footageQuality', 'Footage quality'],
@@ -131,7 +133,7 @@ export function IdeaPage() {
     void reload(true);
   }
   /** Status and favorite changes are reversible, so they get an Undo rather than a confirmation. */
-  async function update(patch: { status?: IdeaStatus; isFavorite?: boolean }, message?: string) {
+  async function update(patch: { status?: IdeaStatus; isFavorite?: boolean; dismissReason?: DismissReason; plannedFor?: string | null }, message?: string) {
     const before = { status: idea!.status, isFavorite: idea!.isFavorite };
     const undo: typeof patch = {};
     if (patch.status !== undefined) undo.status = before.status;
@@ -191,11 +193,15 @@ export function IdeaPage() {
                 {next.label}
               </Button>
             )}
+            {idea.status !== 'dismissed' && (
+              <DismissMenu
+                onPick={(r) => void update({ status: 'dismissed', dismissReason: r }, `Dismissed · ${dismissEffect(r)}`)}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-sm font-semibold text-muted shadow-xs hover:text-charcoal"
+              />
+            )}
             <Menu
               items={[
-                idea.status !== 'dismissed'
-                  ? { label: 'Dismiss idea', icon: <X />, onSelect: () => void update({ status: 'dismissed' }, 'Idea dismissed') }
-                  : { label: 'Restore idea', icon: <RotateCcw />, onSelect: () => void update({ status: 'new' }, 'Idea restored') },
+                ...(idea.status === 'dismissed' ? [{ label: 'Restore idea', icon: <RotateCcw />, onSelect: () => void update({ status: 'new' }, 'Idea restored') }] : []),
                 ...(data?.shotList ? [{ label: 'Copy shot list', icon: <ListChecks />, onSelect: () => void copy(data.shotList, 'Shot list') }] : []),
               ]}
               trigger={(p) => (
@@ -325,7 +331,9 @@ export function IdeaPage() {
           <div className="space-y-6">
             <Card>
               <p className="text-sm leading-relaxed text-ink-soft">{idea.concept}</p>
-              {idea.trendTitle && <p className="mt-2 text-xs text-muted">Format: {idea.trendTitle}</p>}
+              <p className="mt-2 text-xs text-muted">
+                <span className="font-semibold text-charcoal">{formatTradeoff(idea)}</span> · {ideaSource(idea)}
+              </p>
               <div className="mt-5 space-y-6 border-t border-line pt-5">
                 <EditableCopy
                   idea={idea}

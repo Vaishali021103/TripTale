@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, AlertCircle, ArrowRight, ArrowUpRight, Check, CheckCircle2, ChevronDown, Command, Image as ImageIcon, Lightbulb, Loader2, Map, Plus, Sparkles, Upload, X } from 'lucide-react';
+import { Activity, AlertCircle, ArrowRight, ArrowUpRight, CalendarRange, Check, CheckCircle2, ChevronDown, Command, Image as ImageIcon, Lightbulb, Loader2, Map, Plus, Sparkles, Upload, X } from 'lucide-react';
 import { useAuth } from '../components/Auth';
 import { IdeaCard } from '../components/ideas';
 import { JobList, useJobs } from '../components/jobs';
@@ -10,6 +10,7 @@ import { api } from '../lib/api';
 import { dateRange, plural, timeAgo } from '../lib/format';
 import { useInterval, useLoad } from '../lib/hooks';
 import type { UserPreferences } from '../lib/types';
+import { runway } from '../lib/dates';
 
 type Dashboard = Awaited<ReturnType<typeof api.dashboard>>;
 
@@ -270,6 +271,8 @@ export function DashboardPage() {
   const analyzed = totals.photosAnalyzed + totals.videosAnalyzed;
   const activated = Object.values(data.activation).every(Boolean);
   const goal = preferences.postsPerWeek;
+  const ready = ideas.saved + ideas.planned;
+  const runwayInfo = runway(ready, goal);
 
   return (
     <>
@@ -325,6 +328,41 @@ export function DashboardPage() {
             to="/library"
             hint={plural(totals.segments, 'usable video moment')}
           />
+        </div>
+      )}
+
+      {totals.trips > 0 && (runwayInfo || data.leftovers.length > 0) && (
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 sm:gap-4">
+          {runwayInfo && (
+            <Card padding="sm" className="flex items-center gap-3 p-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-peach-50 text-peach-700">
+                <CalendarRange className="h-4 w-4" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-charcoal">Posting runway: about {runwayInfo.label}</p>
+                <p className="text-xs text-muted">
+                  {ready} ideas saved or planned, at {goal} posts a week.{runwayInfo.weeks < 1 ? ' Time to find more.' : ''}
+                </p>
+              </div>
+              <Link to="/ideas" onClick={() => localStorage.setItem('triptale.ideas.view', 'calendar')} className="shrink-0 text-xs font-semibold text-lavender-700 hover:underline">
+                Open calendar
+              </Link>
+            </Card>
+          )}
+          {data.leftovers.length > 0 && (
+            <Card padding="sm" className="p-4">
+              <p className="text-sm font-semibold text-charcoal">Ideas still waiting from past trips</p>
+              <ul className="mt-1.5 space-y-1">
+                {data.leftovers.map((l) => (
+                  <li key={l.tripId}>
+                    <Link to={`/ideas?trip=${l.tripId}`} className="inline-flex min-h-[32px] items-center gap-1 text-xs text-muted hover:text-charcoal">
+                      <span className="font-semibold text-charcoal">{plural(l.ideas, 'idea')}</span> from {l.tripName} left to make <ArrowRight className="h-3 w-3" aria-hidden />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       )}
 

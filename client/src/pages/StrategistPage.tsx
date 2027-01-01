@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CheckCircle2, Circle, Compass, Gem, Layers, ListOrdered, Loader2, Plus, Puzzle, Sparkles, TrendingUp, Wand2 } from 'lucide-react';
-import { IdeaCard } from '../components/ideas';
+import { StrategistDismissCtx, StrategistIdeaCard } from '../components/strategistCard';
 import { MediaDetailModal, MediaThumb } from '../components/media';
 import { useToast } from '../components/overlay';
 import { MockExplainer } from '../components/mock';
@@ -9,7 +9,7 @@ import { Alert, Button, ButtonLink, Card, cn, EmptyState, ErrorNote, PageHeader,
 import { api } from '../lib/api';
 import { plural, range, timeAgo } from '../lib/format';
 import { useInterval, useLoad } from '../lib/hooks';
-import type { ContentIdea } from '../lib/types';
+import type { ContentIdea, DismissReason, StrategistView } from '../lib/types';
 
 function Section({ id, icon, title, lead, children }: { id: string; icon: ReactNode; title: string; lead?: ReactNode; children: ReactNode }) {
   return (
@@ -23,10 +23,19 @@ function Section({ id, icon, title, lead, children }: { id: string; icon: ReactN
 const IdeaGrid = ({ ideas }: { ideas: ContentIdea[] }) => (
   <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
     {ideas.map((i) => (
-      <IdeaCard key={i.id} idea={i} />
+      <StrategistIdeaCard key={i.id} idea={i} />
     ))}
   </div>
 );
+
+/** What a run costs, said before you click. */
+function costLine(cost: StrategistView['cost']): string | null {
+  if (!cost) return null;
+  if (cost.isMock) return 'Free in sample mode';
+  const left = cost.budget > 0 ? Math.max(0, cost.budget - cost.usedToday) : null;
+  const est = cost.estimatedTokens ? `About ${Math.round(cost.estimatedTokens / 1000)}k tokens per run` : 'Uses part of your daily AI budget';
+  return `${est}${left !== null ? ` · ${Math.round(left / 1000)}k left today` : ''} · failed runs aren’t charged`;
+}
 
 /** Shown while a run is in progress: what the strategist is doing, step by step. */
 function Working({ items }: { items: number }) {
@@ -77,6 +86,33 @@ export function StrategistPage() {
   const run = view.data?.latestRun;
   const running = run?.status === 'queued' || run?.status === 'running';
   const [wasRunning, setWasRunning] = useState(false);
+  // Dismissed here stay in place (no reshuffle) until the next run or a page refresh
+  const [dismissed, setDismissed] = useState<Map<string, DismissReason>>(new Map());
+  useEffect(() => setDismissed(new Map()), [tripId, view.data?.lastCompletedRun?.id]);
+  const dismissCtx = {
+    dismissed,
+    dismiss: async (idea: ContentIdea, r: DismissReason) => {
+      setDismissed((m) => new Map(m).set(idea.id, r));
+      try {
+        await api.updateIdea(idea.id, { status: 'dismissed', dismissReason: r });
+      } catch (e) {
+        setDismissed((m) => {
+          const n = new Map(m);
+          n.delete(idea.id);
+          return n;
+        });
+        toast.error('Couldn’t dismiss that idea', (e as Error).message);
+      }
+    },
+    undo: async (idea: ContentIdea) => {
+      await api.updateIdea(idea.id, { status: idea.status });
+      setDismissed((m) => {
+        const n = new Map(m);
+        n.delete(idea.id);
+        return n;
+      });
+    },
+  };
 
   useInterval(() => void view.reload(true), 3000, running);
   useEffect(() => setError(null), [tripId]);
@@ -144,7 +180,7 @@ export function StrategistPage() {
     : [];
 
   return (
-    <>
+    <StrategistDismissCtx.Provider value={dismissCtx}>
       <PageHeader
         eyebrow="Strategist"
         title={trip ? <>What I’d post from {trip.name}</> : 'Your strategist'}
@@ -162,13 +198,18 @@ export function StrategistPage() {
               ))}
             </Select>
             {trip && trip.stats.analyzed > 0 && (
-              <Button onClick={start} loading={starting || running} icon={<Wand2 />}>
+              <Button onClick={start} loading={starting || running} icon={<Wand2 />} aria-describedby={v?.cost ? 'run-cost' : undefined}>
                 {done ? 'Find new ideas' : 'Find content ideas'}
               </Button>
             )}
           </>
         }
       />
+      {trip && trip.stats.analyzed > 0 && costLine(v?.cost) && (
+        <p id="run-cost" className="-mt-4 mb-6 text-right text-xs text-muted">
+          {costLine(v?.cost)}
+        </p>
+      )}
       {error && (
         <div className="mb-6">
           <ErrorNote message={error} />
@@ -369,7 +410,7 @@ export function StrategistPage() {
         />
       )}
       {open && <MediaDetailModal mediaId={open.mediaId} initialSegmentId={open.segmentId} onClose={() => setOpen(null)} />}
-    </>
+    </StrategistDismissCtx.Provider>
   );
 }
 

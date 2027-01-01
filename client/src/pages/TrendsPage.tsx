@@ -36,7 +36,7 @@ function FitPanel({ fit }: { fit: TrendFit }) {
       {fit.suggestedClips.length > 0 && (
         <>
           <p className="mt-4 text-xs font-semibold text-charcoal">Best candidate clips</p>
-          <div className="scroll-thin mt-2 flex gap-2 overflow-x-auto pb-1">
+          <div className="scroll-thin relative mt-2 flex gap-2 overflow-x-auto pb-1">
             {fit.suggestedClips.slice(0, 8).map((c) => (
               <MediaThumb key={`${c.mediaId}-${c.segmentId}`} mediaId={c.mediaId} mediaType={c.mediaType} alt={c.filename} className="h-20 w-16 shrink-0 rounded-lg" badge={c.startSec !== null ? range(c.startSec, c.endSec) : undefined} />
             ))}

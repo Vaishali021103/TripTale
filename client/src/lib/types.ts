@@ -24,7 +24,13 @@ export interface UserPreferences {
   postsPerWeek: number | null;
   goal: 'recap' | 'grow' | null;
   answeredAt: string | null;
+  formats?: Array<'reel' | 'carousel' | 'story' | 'post' | 'series'>;
+  tone?: 'warm' | 'funny' | 'calm' | 'bold' | null;
+  avoidTopics?: string[];
+  learned?: { notMyStyle: Record<string, number> };
 }
+
+export type DismissReason = 'not_my_style' | 'footage_weak' | 'already_posted' | 'not_now';
 
 export interface JobsSummary {
   trips: Array<{ tripId: string; tripName: string; importing: boolean; total: number; processing: number; analyzing: number; analyzed: number }>;
@@ -275,6 +281,9 @@ export interface ContentIdea {
   isFavorite: boolean;
   isMock: boolean;
   history: Array<{ field: string; value: string; replacedAt: string }>;
+  /** Day the person plans to post (YYYY-MM-DD) */
+  plannedFor?: string | null;
+  dismissReason?: DismissReason | null;
   /** Fields that hold the user's own text rather than AI output (older servers omit it) */
   editedFields?: Array<'hook' | 'caption' | 'pov'>;
   /** Empty object for ideas created before recipes existed */
@@ -298,6 +307,8 @@ export interface StrategistRun {
 }
 
 export interface StrategistView {
+  /** What a run costs against the rolling daily budget; failed runs are refunded */
+  cost?: { isMock: boolean; estimatedTokens: number | null; usedToday: number; budget: number };
   trip: Trip;
   latestRun: StrategistRun | null;
   lastCompletedRun: StrategistRun | null;
