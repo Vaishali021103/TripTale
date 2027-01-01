@@ -344,7 +344,7 @@ function PipelineCard({ trip, stats, importing, onResume, found }: { trip: Trip;
     { title: 'Import', detail: importing ? 'Importing selection…' : total ? plural(total, 'item') : 'Add media to start', state: importing ? 'active' : total ? 'done' : 'todo' },
     {
       title: 'Process',
-      detail: total ? `${processed.toLocaleString()} of ${total.toLocaleString()} processed${stats.duplicates ? ` · ${stats.duplicates} duplicates` : ''}` : 'Thumbnails, previews, scenes',
+      detail: total ? `${processed.toLocaleString()} of ${total.toLocaleString()} processed${stats.duplicates ? ` · ${plural(stats.duplicates, 'duplicate')}` : ''}` : 'Thumbnails, previews, scenes',
       state: !total ? 'todo' : stats.failed > 0 && processed === total ? 'error' : stats.processing > 0 ? 'active' : 'done',
     },
     {
@@ -360,8 +360,16 @@ function PipelineCard({ trip, stats, importing, onResume, found }: { trip: Trip;
     <Card padding="none" className="overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
         <div>
-          <h2 className="text-[15px] font-semibold text-charcoal">{working ? 'Going through your footage' : total ? 'All caught up' : 'Waiting for media'}</h2>
-          <p className="mt-0.5 text-xs text-muted">{working ? `${pct}% · you can leave this page, I’ll keep working` : total ? 'Every item has been processed and analyzed.' : 'Add photos and videos to begin.'}</p>
+          <h2 className="text-[15px] font-semibold text-charcoal">{working ? 'Going through your footage' : !total ? 'Waiting for media' : hasIssues ? 'Done, with some problems' : 'All caught up'}</h2>
+          <p className="mt-0.5 text-xs text-muted">
+            {working
+              ? `${pct}% · you can leave this page, I’ll keep working`
+              : !total
+                ? 'Add photos and videos to begin.'
+                : hasIssues
+                  ? `${plural(stats.failed + stats.analysisFailed, 'item')} couldn’t be processed; everything else is ready.`
+                  : 'Every item has been processed and analyzed.'}
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {(hasIssues || working) && (
@@ -695,6 +703,10 @@ export function TripPage() {
             {working ? (
               <Pill tone="lavender">
                 <Loader2 className="animate-spin" /> Analyzing
+              </Pill>
+            ) : total > 0 && trip.stats.failed + trip.stats.analysisFailed > 0 ? (
+              <Pill tone="amber" dot>
+                {plural(trip.stats.failed + trip.stats.analysisFailed, 'item')} failed
               </Pill>
             ) : total > 0 ? (
               <Pill tone="green" dot>

@@ -10,7 +10,7 @@ import { MockBadge, Pill, TrendKindBadge } from './ui';
 export const STATUS_TONE = { new: 'stone', saved: 'lavender', planned: 'peach', completed: 'green', dismissed: 'stone' } as const;
 
 /** Clip mosaic: one hero shot and up to two supporting shots, so the idea reads as a sequence. */
-function Mosaic({ idea }: { idea: ContentIdea }) {
+function Mosaic({ idea, eager = false }: { idea: ContentIdea; eager?: boolean }) {
   const [hero, ...rest] = idea.clips;
   const side = rest.slice(0, 2);
   return (
@@ -21,6 +21,7 @@ function Mosaic({ idea }: { idea: ContentIdea }) {
           mediaType={hero.mediaType}
           alt={hero.filename}
           className="col-span-2 row-span-2"
+          eager={eager}
           badge={hero.startSec !== null ? range(hero.startSec, hero.endSec) : undefined}
         />
       ) : (
@@ -42,14 +43,14 @@ function Mosaic({ idea }: { idea: ContentIdea }) {
   );
 }
 
-export function IdeaCard({ idea, compact = false }: { idea: ContentIdea; compact?: boolean }) {
+export function IdeaCard({ idea, compact = false, eager = false }: { idea: ContentIdea; compact?: boolean; eager?: boolean }) {
   return (
     <Link
       to={`/ideas/${idea.id}`}
       className="group flex flex-col rounded-2xl border border-line bg-surface p-3 shadow-xs transition-all duration-150 hover:-translate-y-px hover:border-line-strong hover:shadow-card"
     >
       <div className="relative">
-        <Mosaic idea={idea} />
+        <Mosaic idea={idea} eager={eager} />
         <div className="absolute right-2 top-2 rounded-full bg-surface shadow-xs">
           <ScoreBand score={idea.score} />
         </div>

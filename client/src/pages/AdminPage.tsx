@@ -276,7 +276,7 @@ function TrendEditor({ trend, onClose, onSaved }: { trend?: Trend; onClose: () =
           <Field label="Title" required>
             <input className={inputClass} value={d.title} onChange={(e) => set({ title: e.target.value })} data-autofocus />
           </Field>
-          <Field label="What is the format?" required hint="Describe it in your own words. Users see this.">
+          <Field label="Description" required hint="What is the format? Describe it in your own words (at least 10 characters). Users see this.">
             <textarea rows={3} className={inputClass} value={d.description} onChange={(e) => set({ description: e.target.value })} />
           </Field>
         </EditorSection>

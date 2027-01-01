@@ -113,7 +113,8 @@ adminRouter.post(
 adminRouter.patch(
   '/trends/:trendId',
   handler(async (req, res) => {
-    const patch = TrendBody.partial().parse(req.body);
+    // 'suggested' is allowed here so a rejected user suggestion can be put back in the queue (Undo)
+    const patch = TrendBody.partial().extend({ status: z.enum(['suggested', 'draft', 'active', 'archived']).optional() }).parse(req.body);
     // Only keys actually sent are applied (zod defaults would otherwise overwrite fields)
     const sent = Object.fromEntries(Object.entries(patch).filter(([k]) => k in (req.body ?? {}))) as typeof patch;
     const current = await trendsRepo.get(idParam(req, 'trendId'));

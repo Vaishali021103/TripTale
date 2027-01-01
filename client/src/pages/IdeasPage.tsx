@@ -295,8 +295,8 @@ export function IdeasPage() {
           <>
           <h2 className="sr-only">Ideas</h2>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {ideas.map((i) => (
-              <IdeaCard key={i.id} idea={i} />
+            {ideas.map((i, n) => (
+              <IdeaCard key={i.id} idea={i} eager={n < 2} />
             ))}
           </div>
           </>

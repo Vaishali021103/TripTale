@@ -116,14 +116,11 @@ export function StrategistPage() {
 
   useInterval(() => void view.reload(true), 3000, running);
   useEffect(() => setError(null), [tripId]);
+  // The app-wide jobs indicator announces finished runs (on every page), so this page only refreshes
   useEffect(() => {
     if (running) setWasRunning(true);
-    else if (wasRunning && run?.status === 'completed') {
-      setWasRunning(false);
-      toast.success('New ideas are ready', 'Ranked by how well your footage supports them.');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [running, run?.status]);
+    else if (wasRunning && run?.status === 'completed') setWasRunning(false);
+  }, [running, run?.status, wasRunning]);
 
   async function start() {
     setStarting(true);

@@ -114,7 +114,7 @@ export function IdeaBoard({
     };
   }, []);
   return (
-    <div className="scroll-thin relative -mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+    <div className="scroll-thin relative -mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0" tabIndex={0} role="region" aria-label="Board columns, scrolls sideways">
       <div className="grid min-w-[880px] grid-cols-4 gap-4">
         {BOARD_COLUMNS.map((col) => {
           const items = ideas.filter((i) => i.status === col.key);

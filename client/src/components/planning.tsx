@@ -167,7 +167,8 @@ export function IdeaCalendar({
             />
           </div>
         </div>
-        <div className="scroll-thin relative -mx-3 overflow-x-auto px-3 sm:mx-0 sm:px-0">
+        {/* Focusable so keyboard users can scroll it sideways even when a week has no cards (WCAG 2.1.1) */}
+        <div className="scroll-thin relative -mx-3 overflow-x-auto px-3 sm:mx-0 sm:px-0" tabIndex={0} role="region" aria-label="Calendar days, scrolls sideways">
           <ol className={cn('grid min-w-[700px] grid-cols-7 gap-1.5')}>
             {days.map((d) => {
               const date = fromISODate(d);
