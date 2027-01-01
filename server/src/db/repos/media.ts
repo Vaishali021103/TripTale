@@ -187,6 +187,25 @@ export const mediaRepo = {
     return rows.map((r) => r.id);
   },
 
+  /**
+   * Records this item's content hash unless an identical item in the trip already holds it, and returns
+   * that item if so. A per-(trip, hash) transaction lock serializes identical files processed in parallel,
+   * so exactly one of them wins and the rest become duplicates.
+   */
+  async claimHash(itemId: string, tripId: string, hash: string): Promise<MediaItem | null> {
+    return withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`${tripId}:${hash}`]);
+      const existing = await client.query(
+        `SELECT * FROM media_items WHERE trip_id = $1 AND content_hash = $2 AND id <> $3
+           AND status IN ('ready','processing') ORDER BY created_at LIMIT 1`,
+        [tripId, hash, itemId]
+      );
+      if (existing.rows[0]) return mapRow<MediaItem>(existing.rows[0]);
+      await client.query('UPDATE media_items SET content_hash = $2, updated_at = now() WHERE id = $1', [itemId, hash]);
+      return null;
+    });
+  },
+
   async findByHash(tripId: string, hash: string, excludeId: string): Promise<MediaItem | null> {
     const row = await queryOne(
       `SELECT * FROM media_items WHERE trip_id = $1 AND content_hash = $2 AND id <> $3

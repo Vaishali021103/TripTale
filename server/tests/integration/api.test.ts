@@ -411,4 +411,15 @@ describe('planning, dismissals and preferences (P2)', () => {
     expect(live.status).toBe('active');
     expect(live.lastVerifiedAt).toBeTruthy();
   });
+
+  it('puts a rejected suggestion back in the queue (Undo)', async () => {
+    const { agent } = await login('a@test.dev');
+    const created = (await agent.post('/api/trends/suggestions').set(CSRF).send({ title: 'Walking tour POV', sourceUrl: 'https://www.instagram.com/reel/abc/' })).body.trend;
+    const { agent: admin } = await login('admin@test.dev');
+    expect((await admin.patch(`/api/admin/trends/${created.id}`).set(CSRF).send({ status: 'archived' })).body.trend.status).toBe('archived');
+    const back = await admin.patch(`/api/admin/trends/${created.id}`).set(CSRF).send({ status: 'suggested' });
+    expect(back.status).toBe(200);
+    expect(back.body.trend.status).toBe('suggested');
+    expect((await admin.get('/api/admin/trends').query({ status: 'suggested' })).body.trends.map((t: { id: string }) => t.id)).toContain(created.id);
+  });
 });
