@@ -7,7 +7,7 @@ import { ideasRepo } from '../../db/repos/ideas.js';
 import { eventsRepo } from '../../db/repos/media.js';
 import { tripsRepo } from '../../db/repos/trips.js';
 import { usageRepo } from '../../db/repos/usage.js';
-import { connectionsRepo, usersRepo } from '../../db/repos/users.js';
+import { connectionsRepo, resetLearned, usersRepo } from '../../db/repos/users.js';
 import { revokeToken } from '../../integrations/google/oauth.js';
 import { getStorage, storageKeys } from '../../storage/ObjectStorage.js';
 import { liveSourceStatus } from '../../trends/trendService.js';
@@ -54,6 +54,14 @@ accountRouter.get(
       jobs,
       preferences,
       toReview: newIdeas?.n ?? 0,
+      // Trips that ended a while ago but still have ideas nobody has made yet
+      leftovers: await query(
+        `SELECT t.id AS trip_id, t.name AS trip_name, count(i.id)::int AS ideas
+         FROM trips t JOIN content_ideas i ON i.trip_id = t.id AND i.status IN ('new', 'saved')
+         WHERE t.user_id = $1 AND COALESCE(t.end_date, t.start_date, t.created_at::date) < current_date - 14
+         GROUP BY t.id ORDER BY ideas DESC LIMIT 3`,
+        [uid]
+      ).then((rows) => rows.map((r) => ({ tripId: r.trip_id, tripName: r.trip_name, ideas: r.ideas }))),
       // The activation path, in order; the dashboard checklist mirrors it
       activation: {
         trip: trips.length > 0,
@@ -81,9 +89,20 @@ accountRouter.patch(
         platforms: z.array(z.enum(['instagram', 'tiktok', 'youtube'])).max(3).optional(),
         postsPerWeek: z.number().int().min(1).max(14).nullable().optional(),
         goal: z.enum(['recap', 'grow']).nullable().optional(),
+        formats: z.array(z.enum(['reel', 'carousel', 'story', 'post', 'series'])).max(5).optional(),
+        tone: z.enum(['warm', 'funny', 'calm', 'bold']).nullable().optional(),
+        avoidTopics: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
       })
       .parse(req.body);
     res.json({ preferences: await usersRepo.setPreferences(userId(req), body) });
+  })
+);
+
+/** Forgets what dismissals taught the strategist. */
+accountRouter.delete(
+  '/account/preferences/learned',
+  handler(async (req, res) => {
+    res.json({ preferences: await resetLearned(userId(req)) });
   })
 );
 

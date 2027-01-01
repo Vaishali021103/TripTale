@@ -60,7 +60,17 @@ export interface UserPreferences {
   postsPerWeek: number | null;
   goal: 'recap' | 'grow' | null;
   answeredAt: string | null;
+  /** Formats the strategist should stick to (empty = any) */
+  formats: Array<'reel' | 'carousel' | 'story' | 'post' | 'series'>;
+  tone: 'warm' | 'funny' | 'calm' | 'bold' | null;
+  /** Topics never to suggest, matched against idea titles, concepts and captions */
+  avoidTopics: string[];
+  /** Learned from dismissals: idea category -> times dismissed as "not my style" */
+  learned: { notMyStyle: Record<string, number> };
 }
+
+export const DISMISS_REASONS = ['not_my_style', 'footage_weak', 'already_posted', 'not_now'] as const;
+export type DismissReason = (typeof DISMISS_REASONS)[number];
 
 export interface Trip {
   id: string;
@@ -281,6 +291,9 @@ export interface ContentIdea {
   isFavorite: boolean;
   isMock: boolean;
   history: Array<{ field: string; value: string; replacedAt: string }>;
+  /** Day the person plans to post (YYYY-MM-DD); set from the calendar */
+  plannedFor: string | null;
+  dismissReason: DismissReason | null;
   /** Creative fields that currently hold the user's own text rather than AI output */
   editedFields: Array<'hook' | 'caption' | 'pov'>;
   /** Compiled Instagram recipe (see src/strategist/recipe.ts); {} for ideas from before Phase 3 */

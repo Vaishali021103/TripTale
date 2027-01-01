@@ -324,3 +324,91 @@ describe('data deletion', () => {
     expect(left[0].n).toBe(0);
   });
 });
+
+describe('planning, dismissals and preferences (P2)', () => {
+  it('plans ideas on a date, and a date means Planned', async () => {
+    const { agent, user } = await login('a@test.dev');
+    const trip = await seedAnalyzedTrip(agent, user.id);
+    await runStrategist((await runsRepo.create(trip.id, user.id)).id);
+    const [idea] = (await agent.get('/api/ideas').query({ tripId: trip.id })).body.ideas;
+    const dated = (await agent.patch(`/api/ideas/${idea.id}`).set(CSRF).send({ plannedFor: '2027-02-03' })).body.idea;
+    expect(dated).toMatchObject({ status: 'planned', plannedFor: '2027-02-03' });
+    const undated = (await agent.patch(`/api/ideas/${idea.id}`).set(CSRF).send({ plannedFor: null })).body.idea;
+    expect(undated).toMatchObject({ status: 'planned', plannedFor: null });
+    expect((await agent.patch(`/api/ideas/${idea.id}`).set(CSRF).send({ plannedFor: '2027-13-40' })).status).toBe(400);
+  });
+
+  it('records why an idea was dismissed and clears it on restore', async () => {
+    const { agent, user } = await login('a@test.dev');
+    const trip = await seedAnalyzedTrip(agent, user.id);
+    await runStrategist((await runsRepo.create(trip.id, user.id)).id);
+    const [idea] = (await agent.get('/api/ideas').query({ tripId: trip.id })).body.ideas;
+    const d = (await agent.patch(`/api/ideas/${idea.id}`).set(CSRF).send({ status: 'dismissed', dismissReason: 'footage_weak' })).body.idea;
+    expect(d).toMatchObject({ status: 'dismissed', dismissReason: 'footage_weak' });
+    const r = (await agent.patch(`/api/ideas/${idea.id}`).set(CSRF).send({ status: 'new' })).body.idea;
+    expect(r).toMatchObject({ status: 'new', dismissReason: null });
+  });
+
+  it('learns from "not my style", keeps "already posted" across runs, and can forget', async () => {
+    const { agent, user } = await login('a@test.dev');
+    const trip = await seedAnalyzedTrip(agent, user.id);
+    await runStrategist((await runsRepo.create(trip.id, user.id)).id);
+    const ideas = (await agent.get('/api/ideas').query({ tripId: trip.id })).body.ideas as Array<{ id: string; category: string; title: string }>;
+    const target = ideas[0];
+    const same = ideas.filter((i) => i.category === target.category);
+    // dismiss the category twice (a second idea, or the same one restored and dismissed again)
+    await agent.patch(`/api/ideas/${same[0].id}`).set(CSRF).send({ status: 'dismissed', dismissReason: 'not_my_style' });
+    await agent.patch(`/api/ideas/${same[0].id}`).set(CSRF).send({ status: 'new' });
+    await agent.patch(`/api/ideas/${same[0].id}`).set(CSRF).send({ status: 'dismissed', dismissReason: 'not_my_style' });
+    const other = ideas.find((i) => i.category !== target.category)!;
+    await agent.patch(`/api/ideas/${other.id}`).set(CSRF).send({ status: 'dismissed', dismissReason: 'already_posted' });
+    expect((await agent.get('/api/auth/me')).body.preferences.learned.notMyStyle[target.category]).toBe(2);
+
+    const run = await runsRepo.create(trip.id, user.id);
+    await runStrategist(run.id);
+    const fresh = (await agent.get('/api/ideas').query({ tripId: trip.id })).body.ideas as Array<{ runId: string; category: string }>;
+    expect(fresh.filter((i) => i.runId === run.id).some((i) => i.category === target.category)).toBe(false);
+    const dismissed = (await agent.get('/api/ideas').query({ tripId: trip.id, status: 'dismissed' })).body.ideas as Array<{ id: string }>;
+    expect(dismissed.map((i) => i.id)).toContain(other.id);
+
+    const reset = await agent.delete('/api/account/preferences/learned').set(CSRF);
+    expect(reset.body.preferences.learned).toEqual({ notMyStyle: {} });
+  });
+
+  it('never suggests avoided topics', async () => {
+    const { agent, user } = await login('a@test.dev');
+    const trip = await seedAnalyzedTrip(agent, user.id);
+    await agent.patch('/api/account/preferences').set(CSRF).send({ avoidTopics: ['Food'], tone: 'calm', formats: ['reel', 'carousel', 'series'] });
+    const run = await runsRepo.create(trip.id, user.id);
+    await runStrategist(run.id);
+    const ideas = (await agent.get('/api/ideas').query({ tripId: trip.id })).body.ideas as Array<{ title: string; concept: string; caption: string }>;
+    expect(ideas.length).toBeGreaterThan(0);
+    expect(ideas.every((i) => !`${i.title} ${i.concept} ${i.caption}`.toLowerCase().includes('food'))).toBe(true);
+  });
+
+  it('shows the cost of a run and lists old trips with ideas left', async () => {
+    const { agent, user } = await login('a@test.dev');
+    const trip = await seedAnalyzedTrip(agent, user.id);
+    await runStrategist((await runsRepo.create(trip.id, user.id)).id);
+    const view = (await agent.get(`/api/strategist/trips/${trip.id}`)).body;
+    expect(view.cost).toMatchObject({ isMock: true, estimatedTokens: 0 });
+    expect((await agent.get('/api/dashboard')).body.leftovers).toEqual([]);
+    await query("UPDATE trips SET start_date = current_date - 40, end_date = current_date - 30 WHERE id = $1", [trip.id]);
+    const left = (await agent.get('/api/dashboard')).body.leftovers;
+    expect(left[0]).toMatchObject({ tripId: trip.id, tripName: 'Alps' });
+    expect(left[0].ideas).toBeGreaterThan(0);
+  });
+
+  it('refuses to publish a verified trend without a source, and stamps the check date on publish', async () => {
+    const { agent: admin } = await login('admin@test.dev');
+    const base = { kind: 'verified', title: 'Window seat', description: 'Train window shots.', category: 'travel_pov', format: 'reel', requirements: { formats: ['reel'], clips: { min: 2, ideal: 3 }, needs: [] } };
+    const bad = await admin.post('/api/admin/trends').set(CSRF).send({ ...base, status: 'active' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('VERIFIED_NEEDS_SOURCE');
+    const draft = (await admin.post('/api/admin/trends').set(CSRF).send({ ...base, status: 'draft' })).body.trend;
+    expect((await admin.patch(`/api/admin/trends/${draft.id}`).set(CSRF).send({ status: 'active' })).status).toBe(400);
+    const live = (await admin.patch(`/api/admin/trends/${draft.id}`).set(CSRF).send({ status: 'active', sourceUrl: 'https://www.instagram.com/reel/x/' })).body.trend;
+    expect(live.status).toBe('active');
+    expect(live.lastVerifiedAt).toBeTruthy();
+  });
+});

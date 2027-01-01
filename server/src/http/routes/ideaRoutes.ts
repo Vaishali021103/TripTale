@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { IDEA_CATEGORIES } from '../../types/domain.js';
+import { DISMISS_REASONS, IDEA_CATEGORIES } from '../../types/domain.js';
+import { learnNotMyStyle } from '../../db/repos/users.js';
 import { query } from '../../db/pool.js';
 import { mapRows } from '../../db/mappers.js';
 import { ideasRepo, runsRepo } from '../../db/repos/ideas.js';
@@ -9,6 +10,9 @@ import { enqueue } from '../../jobs/queues.js';
 import { shotList, type Recipe } from '../../strategist/recipe.js';
 import { applyIdeaField, regenerateIdeaField } from '../../strategist/strategistService.js';
 import { AppError } from '../../utils/AppError.js';
+import { getAIProvider } from '../../ai/registry.js';
+import { env } from '../../config/env.js';
+import { usageRepo } from '../../db/repos/usage.js';
 import { userId } from '../auth.js';
 import { handler, idParam } from '../util.js';
 
@@ -79,7 +83,16 @@ strategistRouter.get(
       )
     );
 
+    // What a run costs: recent average, against the rolling daily budget (failed runs are refunded)
+    const provider = getAIProvider();
+    const [avgTokens, usedToday, override] = await Promise.all([
+      usageRepo.recentStrategistAverage(uid),
+      usageRepo.tokensLast24h(uid),
+      usageRepo.budgetOverride(uid),
+    ]);
+    const budget = override ?? env.AI_DAILY_TOKEN_BUDGET;
     res.json({
+      cost: { isMock: provider.isMock, estimatedTokens: provider.isMock ? 0 : avgTokens, usedToday, budget },
       trip,
       latestRun,
       lastCompletedRun: lastCompleted,
@@ -158,11 +171,27 @@ ideaRouter.patch(
   '/:ideaId',
   handler(async (req, res) => {
     const patch = z
-      .object({ status: z.enum(['new', 'saved', 'planned', 'completed', 'dismissed']).optional(), isFavorite: z.boolean().optional() })
+      .object({
+        status: z.enum(['new', 'saved', 'planned', 'completed', 'dismissed']).optional(),
+        isFavorite: z.boolean().optional(),
+        plannedFor: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)), 'Invalid date')
+          .nullable()
+          .optional(),
+        dismissReason: z.enum(DISMISS_REASONS).optional(),
+      })
       .parse(req.body);
     const uid = userId(req);
-    if (!(await ideasRepo.updateState(idParam(req, 'ideaId'), uid, patch))) throw new AppError('Idea not found', 404, 'IDEA_NOT_FOUND');
-    res.json({ idea: await ideasRepo.getForUser(idParam(req, 'ideaId'), uid) });
+    const id = idParam(req, 'ideaId');
+    const before = await ideasRepo.getForUser(id, uid);
+    if (!before || !(await ideasRepo.updateState(id, uid, patch))) throw new AppError('Idea not found', 404, 'IDEA_NOT_FOUND');
+    // "Not my style" teaches the strategist to suggest fewer ideas of this category
+    if (patch.status === 'dismissed' && patch.dismissReason === 'not_my_style' && before.status !== 'dismissed') {
+      await learnNotMyStyle(uid, before.category);
+    }
+    res.json({ idea: await ideasRepo.getForUser(id, uid) });
   })
 );
 

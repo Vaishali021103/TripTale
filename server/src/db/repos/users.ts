@@ -54,7 +54,7 @@ export const usersRepo = {
   },
 
   /** Merges the given answers into the stored preferences and stamps when they were answered. */
-  async setPreferences(id: string, patch: Partial<Omit<UserPreferences, 'answeredAt'>>): Promise<UserPreferences> {
+  async setPreferences(id: string, patch: Partial<Omit<UserPreferences, 'answeredAt' | 'learned'>>): Promise<UserPreferences> {
     const row = await queryOne<{ preferences: Partial<UserPreferences> }>(
       `UPDATE users SET preferences = preferences || $2::jsonb || jsonb_build_object('answeredAt', now()), updated_at = now()
        WHERE id = $1 RETURNING preferences`,
@@ -64,7 +64,32 @@ export const usersRepo = {
   },
 };
 
-export const DEFAULT_PREFERENCES: UserPreferences = { platforms: [], postsPerWeek: null, goal: null, answeredAt: null };
+/** Counts one "not my style" dismissal for an idea category; the strategist avoids repeat offenders. */
+export async function learnNotMyStyle(id: string, category: string) {
+  const prefs = await usersRepo.getPreferences(id);
+  const notMyStyle = { ...(prefs.learned?.notMyStyle ?? {}) };
+  notMyStyle[category] = (notMyStyle[category] ?? 0) + 1;
+  await query("UPDATE users SET preferences = jsonb_set(preferences, '{learned}', $2::jsonb) WHERE id = $1", [id, JSON.stringify({ notMyStyle })]);
+}
+
+export async function resetLearned(id: string): Promise<UserPreferences> {
+  const row = await queryOne<{ preferences: Partial<UserPreferences> }>(
+    "UPDATE users SET preferences = preferences - 'learned', updated_at = now() WHERE id = $1 RETURNING preferences",
+    [id]
+  );
+  return { ...DEFAULT_PREFERENCES, ...(row?.preferences ?? {}) };
+}
+
+export const DEFAULT_PREFERENCES: UserPreferences = {
+  platforms: [],
+  postsPerWeek: null,
+  goal: null,
+  answeredAt: null,
+  formats: [],
+  tone: null,
+  avoidTopics: [],
+  learned: { notMyStyle: {} },
+};
 
 export const sessionsRepo = {
   async create(tokenHash: string, userId: string, expiresAt: Date) {
