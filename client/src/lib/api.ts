@@ -59,11 +59,34 @@ function qs(q?: Query): string {
  * Turns transport failures and generic server errors into plain language a person can act on.
  * Messages the server wrote for people (AppError) pass through unchanged.
  */
-export function friendlyMessage(status: number, code: string, message: string | undefined): string {
+/** Zod's field errors, said plainly: "Description needs at least 10 characters." */
+export function validationMessage(details: unknown): string | null {
+  const fields = (details as { fieldErrors?: Record<string, string[]> } | undefined)?.fieldErrors;
+  if (!fields) return null;
+  const plain = (m: string) => {
+    const min = m.match(/>=\s?(\d+) characters/);
+    if (min) return `needs at least ${min[1]} characters`;
+    const max = m.match(/<=\s?(\d+) characters/);
+    if (max) return `can be at most ${max[1]} characters`;
+    if (/url/i.test(m)) return 'needs to be a valid https link';
+    if (/Required|received undefined/i.test(m)) return 'is required';
+    return m.charAt(0).toLowerCase() + m.slice(1);
+  };
+  const name = (f: string) => {
+    const words = f.replace(/([A-Z])/g, ' $1').toLowerCase();
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  };
+  const parts = Object.entries(fields)
+    .filter(([, msgs]) => msgs?.length)
+    .map(([f, msgs]) => `${name(f)} ${plain(msgs[0])}.`);
+  return parts.length ? parts.join(' ') : null;
+}
+
+export function friendlyMessage(status: number, code: string, message: string | undefined, details?: unknown): string {
   if (status === 0) return 'Can’t reach TripTale. Check your internet connection, then try again.';
   if (status === 429) return 'That was a lot of requests in a short time. Wait a minute, then try again.';
   if (status === 401 && !message) return 'Your session has ended. Sign in again to continue.';
-  if (code === 'VALIDATION_ERROR') return 'Some of that input wasn’t accepted. Check the fields and try again.';
+  if (code === 'VALIDATION_ERROR') return validationMessage(details) ?? 'Some of that input wasn’t accepted. Check the fields and try again.';
   if (status >= 502 && status <= 504) return 'TripTale is restarting or briefly unavailable. Try again in a moment.';
   if (status >= 500) return 'Something went wrong on our side. Your work is saved; try again in a moment.';
   return message ?? `That didn’t work (error ${status}). Try again.`;
@@ -85,8 +108,11 @@ async function request<T>(method: string, url: string, body?: unknown): Promise<
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const code = data?.error?.code ?? 'ERROR';
-    throw new ApiError(friendlyMessage(res.status, code, data?.error?.message), res.status, code);
+    // A 5xx without our JSON error body came from a proxy or gateway, not the API: the API isn't reachable
+    const gateway = res.status >= 500 && !data?.error;
+    const status = gateway ? 503 : res.status;
+    const code = gateway ? 'UNAVAILABLE' : data?.error?.code ?? 'ERROR';
+    throw new ApiError(friendlyMessage(status, code, data?.error?.message, data?.error?.details), status, code);
   }
   return data as T;
 }

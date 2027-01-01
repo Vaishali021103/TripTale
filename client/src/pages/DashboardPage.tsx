@@ -381,8 +381,8 @@ export function DashboardPage() {
             />
             {data.recentIdeas.length ? (
               <div className="grid gap-4 sm:grid-cols-2">
-                {data.recentIdeas.slice(0, 4).map((i) => (
-                  <IdeaCard key={i.id} idea={i} compact />
+                {data.recentIdeas.slice(0, 4).map((i, n) => (
+                  <IdeaCard key={i.id} idea={i} compact eager={n < 2} />
                 ))}
               </div>
             ) : (

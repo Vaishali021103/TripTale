@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { Suspense, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronsUpDown,
@@ -24,7 +24,7 @@ import { CommandPalette } from './CommandPalette';
 import { JobsDot, JobsIndicator, JobsProvider } from './jobs';
 import { Logo } from './Logo';
 import { Menu } from './overlay';
-import { Avatar, ButtonLink, cn, IconButton, Kbd } from './ui';
+import { Avatar, ButtonLink, cn, IconButton, Kbd, Skeleton } from './ui';
 
 interface NavItem {
   to: string;
@@ -310,7 +310,16 @@ export function AppShell() {
 
       <main id="main" tabIndex={-1} className="pb-[calc(4rem+env(safe-area-inset-bottom))] focus:outline-none lg:pb-0 lg:pl-[264px]">
         <div className="mx-auto max-w-[1200px] px-4 py-6 sm:px-6 sm:py-8 lg:px-10 lg:py-10">
-          <Outlet />
+          <Suspense
+            fallback={
+              <div role="status" aria-label="Loading page">
+                <Skeleton className="h-8 w-64" />
+                <Skeleton className="mt-6 h-40 rounded-2xl" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </div>
       </main>
 

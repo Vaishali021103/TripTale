@@ -358,6 +358,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const id = Date.now() + Math.random();
     setToasts((xs) => [...xs.slice(-3), { ...t, id }]);
   }, []);
+  // Safety net: an action that fails without its own error handling still tells the person, in plain words
+  useEffect(() => {
+    const onReject = (e: PromiseRejectionEvent) => {
+      const err = e.reason as { name?: string; status?: number; message?: string } | undefined;
+      if (!err || typeof err.message !== 'string' || typeof err.status !== 'number') return; // only API errors
+      e.preventDefault();
+      push({ tone: 'error', title: 'That didn’t go through', description: err.message });
+    };
+    window.addEventListener('unhandledrejection', onReject);
+    return () => window.removeEventListener('unhandledrejection', onReject);
+  }, [push]);
   return (
     <ToastCtx.Provider value={push}>
       {children}

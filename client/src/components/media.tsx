@@ -13,12 +13,15 @@ export function MediaThumb({
   alt,
   className = '',
   badge,
+  eager = false,
 }: {
   mediaId: string;
   mediaType: 'photo' | 'video';
   alt: string;
   className?: string;
   badge?: string;
+  /** Above-the-fold images (the page's likely largest paint) load right away with high priority */
+  eager?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
   return (
@@ -28,7 +31,7 @@ export function MediaThumb({
           <ImageOff className="h-6 w-6" />
         </div>
       ) : (
-        <img src={mediaUrl.thumbnail(mediaId)} alt={alt} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+        <img src={mediaUrl.thumbnail(mediaId)} alt={alt} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} onError={() => setFailed(true)} className="h-full w-full object-cover" />
       )}
       {mediaType === 'video' && (
         <span className="absolute bottom-1.5 left-1.5 inline-flex max-w-[calc(100%-12px)] items-center gap-1 overflow-hidden whitespace-nowrap rounded-md bg-charcoal/80 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-sm">
